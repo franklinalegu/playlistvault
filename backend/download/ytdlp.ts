@@ -84,7 +84,9 @@ export function runYtDlpCollect(
   options: RunOptions = {}
 ): { promise: Promise<string>; kill: () => void } {
   const lines: string[] = [];
-  const handle = runYtDlp(args, {
+  // `active` is replaced by the delayed EBUSY retry below; kill() must target
+  // whichever process is currently running, not the original one.
+  let active = runYtDlp(args, {
     ...options,
     onStdoutLine: (line) => {
       lines.push(line);
@@ -97,11 +99,11 @@ export function runYtDlpCollect(
   // fulfilled branch; running that through the humanizer again used to
   // mislabel content errors (removed video, 403, sign-in required) as an
   // antivirus/lock failure and trigger an unnecessary yt-dlp reinstall.
-  const attemptOnce = (): Promise<string> =>
+  const collect = (handle: SpawnHandle, sink: string[]): Promise<string> =>
     handle.done.then(
       ({ code, stderr }) => {
         if (code !== 0) throw new Error(humanizeYtDlpError(stderr, code));
-        return lines.join('\n');
+        return sink.join('\n');
       },
       (err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -112,42 +114,53 @@ export function runYtDlpCollect(
   // A lock (EBUSY) means the exe is being replaced by an update or held by
   // antivirus — transient. One delayed retry heals it without bothering the
   // user; anything else fails fast with the humanized message.
-  const promise = attemptOnce().catch((err: unknown) => {
+  const promise = collect(active, lines).catch((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     if (!/currently in use or locked/i.test(msg)) throw err;
+    if (options.signal?.aborted) throw new Error('Cancelled.');
+
     return new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const retryLines: string[] = [];
+      const finish = (action: () => void): void => {
+        if (settled) return;
+        settled = true;
+        options.signal?.removeEventListener('abort', onAbort);
+        action();
+      };
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        active.kill();
+        finish(() => reject(new Error('Cancelled.')));
+      };
       const timer = setTimeout(() => {
-        const retryLines: string[] = [];
         try {
-          const retry = runYtDlp(args, {
+          active = runYtDlp(args, {
             ...options,
             onStdoutLine: (line) => {
               retryLines.push(line);
               options.onStdoutLine?.(line);
             }
           });
-          retry.done.then(
-            ({ code, stderr }) => {
-              if (code !== 0) reject(new Error(humanizeYtDlpError(stderr, code)));
-              else resolve(retryLines.join('\n'));
-            },
-            (e: unknown) => {
-              const m = e instanceof Error ? e.message : String(e);
-              reject(new Error(humanizeYtDlpError(m, -1)));
-            }
+          collect(active, retryLines).then(
+            (out) => finish(() => resolve(out)),
+            (e: unknown) => finish(() => reject(e))
           );
         } catch (e) {
-          reject(e);
+          finish(() => reject(e));
         }
       }, 1500);
-      options.signal?.addEventListener('abort', () => {
+
+      if (options.signal?.aborted) {
         clearTimeout(timer);
-        reject(new Error('Cancelled.'));
-      }, { once: true });
+        finish(() => reject(new Error('Cancelled.')));
+        return;
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true });
     });
   });
 
-  return { promise, kill: () => handle.kill() };
+  return { promise, kill: () => active.kill() };
 }
 
 /** Translate yt-dlp's stderr into something a normal person can act on. */

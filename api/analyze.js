@@ -68,29 +68,67 @@ function estimateBytes(totalSeconds, quality) {
 
 function runYtDlpJson(url) {
   return new Promise((resolve, reject) => {
-    const binaries = ['yt-dlp', 'yt_dlp'];
+    const baseArgs = [
+      '--dump-single-json', '--flat-playlist', '--ignore-config',
+      '--no-warnings', '--no-colors', '--socket-timeout', '12', '--retries', '1',
+    ];
+
+    // YouTube now needs a JavaScript runtime for signature/n-sig solving. The
+    // desktop app bundles Node; a self-hosted API can reuse the Node that runs
+    // this function. Older yt-dlp builds reject the flags, so every binary is
+    // also tried without them (ENOENT / "no such option" falls through).
+    const runtimeArgs = [
+      '--js-runtimes', `node:${process.execPath}`,
+      '--remote-components', 'ejs:github',
+    ];
+    const attempts = [];
+    for (const bin of ['yt-dlp', 'yt_dlp']) {
+      attempts.push({ bin, args: [...baseArgs, ...runtimeArgs, url] });
+      attempts.push({ bin, args: [...baseArgs, url] });
+    }
+
     const tryNext = (i) => {
-      if (i >= binaries.length) return reject(Object.assign(new Error('YTDLP_MISSING'), { code: 'YTDLP_MISSING' }));
-      const child = spawn(binaries[i], [
-        '--dump-single-json', '--flat-playlist', '--ignore-config',
-        '--no-warnings', '--no-colors', '--socket-timeout', '12', '--retries', '1', url,
-      ], { shell: false, windowsHide: true, timeout: 20000 });
+      if (i >= attempts.length) {
+        return reject(Object.assign(new Error('YTDLP_MISSING'), { code: 'YTDLP_MISSING' }));
+      }
+      const { bin, args } = attempts[i];
+
+      let settled = false;
+      const settle = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        fn(value);
+      };
+      const advance = () => {
+        if (settled) return;
+        settled = true;
+        tryNext(i + 1);
+      };
+
+      const child = spawn(bin, args, { shell: false, windowsHide: true, timeout: 20000 });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => { out += d; if (out.length > 8_000_000) child.kill(); });
       child.stderr.on('data', (d) => { err += d; });
       child.on('error', (e) => {
-        if (e?.code === 'ENOENT') return tryNext(i + 1);
-        reject(e);
+        // A spawn error is followed by 'close'; settle here so the two never
+        // race (previously the close handler rejected with "yt-dlp exited" and
+        // masked the yt_dlp/oEmbed fallback).
+        if (e?.code === 'ENOENT') return advance();
+        settle(reject, e);
       });
       child.on('close', (code) => {
+        if (settled) return;
         if (code !== 0) {
-          if (/enoent/i.test(err)) return tryNext(i + 1);
+          // Unknown flags mean an older yt-dlp — retry the same binary without
+          // the JS-runtime args before giving up.
+          if (/enoent/i.test(err) || /no such option.*(--js-runtimes|--remote-components)/i.test(err)) {
+            return advance();
+          }
           const last = err.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('ERROR:')).pop();
-          reject(new Error(last?.replace(/^ERROR:\s*/, '') || `yt-dlp exited (${code}).`));
-          return;
+          return settle(reject, new Error(last?.replace(/^ERROR:\s*/, '') || `yt-dlp exited (${code}).`));
         }
-        resolve(out);
+        settle(resolve, out);
       });
     };
     tryNext(0);

@@ -1,4 +1,11 @@
-import type { BrowserCookieSource, DownloadOptions, ProxyConfig, VideoQuality } from '@shared/types';
+import type {
+  AudioFormat,
+  BrowserCookieSource,
+  DownloadOptions,
+  ProxyConfig,
+  VideoContainer,
+  VideoQuality
+} from '@shared/types';
 import { resolveJavaScriptRuntime } from '../ffmpeg/binaries.js';
 
 const HEIGHT_BY_QUALITY: Record<Exclude<VideoQuality, 'best' | 'audio-only'>, number> = {
@@ -9,6 +16,17 @@ const HEIGHT_BY_QUALITY: Record<Exclude<VideoQuality, 'best' | 'audio-only'>, nu
   '480p': 480,
   '360p': 360
 };
+
+/**
+ * Containers/formats yt-dlp can embed a cover thumbnail into.
+ *
+ * WebM and WAV are deliberately absent: yt-dlp errors out with
+ * "Supported filetypes for thumbnail embedding are: mp3, mkv/mka, ogg/opus/
+ * flac, m4a/mp4/m4v/mov" *after* the media has downloaded, so asking for a
+ * thumbnail there makes every item fail and retry pointlessly.
+ */
+const THUMBNAIL_VIDEO_CONTAINERS = new Set<VideoContainer>(['mp4', 'mkv']);
+const THUMBNAIL_AUDIO_FORMATS = new Set<AudioFormat>(['mp3', 'm4a', 'opus', 'flac']);
 
 /**
  * Build a yt-dlp `-f` selector.
@@ -66,6 +84,8 @@ export function buildDownloadArgs(params: {
     playlistItems
   } = params;
 
+  const audioOnly = options.audioOnly || options.quality === 'audio-only';
+
   const args: string[] = [
     '--newline',
     '--progress',
@@ -112,19 +132,27 @@ export function buildDownloadArgs(params: {
     args.push('--proxy', proxyUrl);
   }
 
-  if (options.audioOnly || options.quality === 'audio-only') {
+  if (audioOnly) {
     args.push('--extract-audio', '--audio-format', options.audioFormat, '--audio-quality', '0');
   } else {
     args.push('--merge-output-format', options.container);
   }
 
-  if (options.embedThumbnail) {
+  const thumbnailSupported = audioOnly
+    ? THUMBNAIL_AUDIO_FORMATS.has(options.audioFormat)
+    : THUMBNAIL_VIDEO_CONTAINERS.has(options.container);
+  if (options.embedThumbnail && thumbnailSupported) {
     args.push('--embed-thumbnail');
   }
 
-  if (options.writeSubtitles && !options.audioOnly) {
-    const langs = options.subtitleLanguages.length ? options.subtitleLanguages.join(',') : 'en';
-    args.push('--write-subs', '--write-auto-subs', '--sub-langs', langs, '--embed-subs');
+  if (options.writeSubtitles && !audioOnly) {
+    // "auto" is a UI sentinel, not a language tag: hand yt-dlp `all` so the
+    // video's own (including auto-generated) tracks are picked, rather than
+    // asking for a literal subtitle language named "auto" and downloading none.
+    const hasAuto = options.subtitleLanguages.includes('auto');
+    const langs = options.subtitleLanguages.filter((lang) => lang && lang !== 'auto');
+    const selector = langs.length ? langs.join(',') : hasAuto ? 'all' : 'en';
+    args.push('--write-subs', '--write-auto-subs', '--sub-langs', selector, '--embed-subs');
   }
 
   // Metadata is cheap and makes the offline library far nicer to browse.

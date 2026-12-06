@@ -69,4 +69,21 @@ describe('buildDownloadArgs', () => {
     expect(a).toContain('--remote-components');
     expect(a[a.indexOf('--remote-components') + 1]).toBe('ejs:github');
   });
+
+  it('embeds thumbnails only into containers yt-dlp supports', () => {
+    expect(args({ container: 'mp4', embedThumbnail: true })).toContain('--embed-thumbnail');
+    expect(args({ container: 'mkv', embedThumbnail: true })).toContain('--embed-thumbnail');
+    // WebM and WAV reject thumbnail embedding after the media has downloaded.
+    expect(args({ container: 'webm', embedThumbnail: true })).not.toContain('--embed-thumbnail');
+    expect(args({ audioOnly: true, audioFormat: 'mp3', embedThumbnail: true })).toContain('--embed-thumbnail');
+    expect(args({ audioOnly: true, audioFormat: 'flac', embedThumbnail: true })).toContain('--embed-thumbnail');
+    expect(args({ audioOnly: true, audioFormat: 'wav', embedThumbnail: true })).not.toContain('--embed-thumbnail');
+  });
+
+  it('maps the "auto" subtitle sentinel to all available tracks', () => {
+    const auto = args({ writeSubtitles: true, subtitleLanguages: ['auto'] });
+    expect(auto[auto.indexOf('--sub-langs') + 1]).toBe('all');
+    const mixed = args({ writeSubtitles: true, subtitleLanguages: ['auto', 'en'] });
+    expect(mixed[mixed.indexOf('--sub-langs') + 1]).toBe('en');
+  });
 });

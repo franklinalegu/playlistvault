@@ -71,6 +71,12 @@ export function OptionsPanel({
   recentDestinations?: string[];
   onPickRecent?: (dir: string) => void;
 }): JSX.Element {
+  // yt-dlp can only embed cover art into MP4/MKV and MP3/M4A/Opus/FLAC.
+  // Keep the copy honest instead of letting the job fail during post-processing.
+  const thumbnailSupported = options.audioOnly
+    ? options.audioFormat !== 'wav'
+    : options.container !== 'webm';
+
   const handleSubtitleLangToggle = (lang: SubtitleLanguage): void => {
     const current = options.subtitleLanguages;
     let next: string[];
@@ -190,6 +196,13 @@ export function OptionsPanel({
         />
         <Toggle
           label="Embed thumbnail"
+          description={
+            thumbnailSupported
+              ? 'Uses the video thumbnail as cover art.'
+              : options.audioOnly
+                ? 'Not supported for WAV — this will be skipped.'
+                : 'Not supported for WebM — this will be skipped.'
+          }
           checked={options.embedThumbnail}
           onChange={(embedThumbnail) => onChange({ embedThumbnail })}
         />
