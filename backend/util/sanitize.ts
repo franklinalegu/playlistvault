@@ -1,4 +1,7 @@
 import path from 'node:path';
+import { normalizeYouTubeHandle } from '@shared/channelSections';
+
+export { normalizeYouTubeHandle };
 
 /**
  * Characters Windows forbids in file names, plus control characters.
@@ -125,6 +128,21 @@ export function parseYouTubeUrl(raw: string): ParsedYouTubeUrl {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return { valid: false, kind: 'unknown', reason: 'Enter a URL to continue.' };
 
+  // Bare-handle shortcut: "@MrBeast", "MrBeast", "youtube.com/@MrBeast".
+  // Checked before URL parsing (a handle is not a URL) and rebuilt from the
+  // validated handle only — the raw string never reaches yt-dlp. Scheme-ful
+  // URLs skip this so their channel tab suffix survives normalisation below.
+  if (!trimmed.includes('://')) {
+    const handle = normalizeYouTubeHandle(trimmed);
+    if (handle) {
+      return {
+        valid: true,
+        kind: 'channel',
+        normalized: `https://www.youtube.com/@${handle}`
+      };
+    }
+  }
+
   let url: URL;
   try {
     url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
@@ -168,7 +186,13 @@ export function parseYouTubeUrl(raw: string): ParsedYouTubeUrl {
     };
   }
 
-  if (/^\/(@[^/]+|channel\/[^/]+|c\/[^/]+)/.test(url.pathname)) {
+  if (/^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)/.test(url.pathname)) {
+    // Validate the @ segment itself: the URL parser happily carries encoded
+    // junk (`/@bad%20handle`) through to yt-dlp otherwise.
+    const atMatch = /^\/@([^/]+)/.exec(url.pathname);
+    if (atMatch && !normalizeYouTubeHandle(`@${atMatch[1]}`)) {
+      return { valid: false, kind: 'unknown', reason: 'That @handle does not look like a valid YouTube handle.' };
+    }
     return {
       valid: true,
       kind: 'channel',

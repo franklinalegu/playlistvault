@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import type { PlaylistInfo, VideoQuality } from '@shared/types';
+import type { ChannelSection, PlaylistInfo, VideoQuality } from '@shared/types';
 
 interface AnalyzerState {
   playlist: PlaylistInfo | null;
@@ -8,7 +8,7 @@ interface AnalyzerState {
 }
 
 export function useAnalyzer(): AnalyzerState & {
-  analyze: (url: string, quality: VideoQuality) => Promise<PlaylistInfo | null>;
+  analyze: (url: string, quality: VideoQuality, channelSections?: ChannelSection[]) => Promise<PlaylistInfo | null>;
   cancel: () => void;
   clear: () => void;
 } {
@@ -20,11 +20,15 @@ export function useAnalyzer(): AnalyzerState & {
   // Guards against a stale response overwriting a newer one.
   const requestId = useRef(0);
 
-  const analyze = useCallback(async (url: string, quality: VideoQuality) => {
+  const analyze = useCallback(async (url: string, quality: VideoQuality, channelSections?: ChannelSection[]) => {
     const id = ++requestId.current;
     setState({ playlist: null, loading: true, error: null });
 
-    const res = await window.vault.playlist.analyze({ url, quality });
+    const res = await window.vault.playlist.analyze({
+      url,
+      quality,
+      ...(channelSections?.length ? { channelSections } : {})
+    });
     if (id !== requestId.current) return null;
 
     if (res.ok) {

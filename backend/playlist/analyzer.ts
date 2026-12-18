@@ -1,4 +1,5 @@
-import type { BrowserCookieSource, PlaylistInfo, PlaylistVideo, ProxyConfig, VideoQuality } from '@shared/types';
+import type { BrowserCookieSource, ChannelSection, PlaylistInfo, PlaylistVideo, ProxyConfig, VideoQuality } from '@shared/types';
+import { CHANNEL_SECTION_META, resolveChannelSections, summarizeChannelSections } from '@shared/channelSections';
 import { parseSourceUrl } from '../util/platform.js';
 import { estimateBytes } from '@shared/format';
 import { buildAnalyzeArgs } from '../download/formats.js';
@@ -71,9 +72,11 @@ export interface AnalyzeHandle {
  * YouTube keeps the flat path; Udemy courses are listed flat too, while each
  * lecture is later resolved through its course for full chapter context.
  *
- * Channels additionally sweep the Courses and Podcasts shelves plus the
- * channel's playlists (capped), tagging every video with its shelf and
- * dropping repeats so a video in both uploads and a course downloads once.
+ * Channels additionally sweep Shorts, live streams, the Courses and
+ * Podcasts shelves plus the channel's playlists (capped), tagging every
+ * video with its shelf and dropping repeats so a video in both uploads and
+ * a course downloads once. Callers can restrict the sweep to the sections
+ * the user picked (`channelSections`); omit it to fetch the entire channel.
  * Missing shelves are skipped silently — a channel without courses simply
  * has no course section.
  */
@@ -82,7 +85,8 @@ export function analyzePlaylist(
   quality: VideoQuality,
   browserCookieSource: BrowserCookieSource = 'none',
   proxy?: ProxyConfig,
-  cookiesFile?: string
+  cookiesFile?: string,
+  channelSections?: readonly ChannelSection[]
 ): AnalyzeHandle {
   const parsed = parseSourceUrl(rawUrl);
   if (!parsed.valid || !parsed.normalized) {
@@ -117,7 +121,7 @@ export function analyzePlaylist(
     }
 
     if (parsed.kind === 'channel') {
-      return buildChannelArchive(data, parsed, quality, ctx);
+      return buildChannelArchive(data, parsed, quality, ctx, channelSections);
     }
 
     return buildYouTubePlaylist(data, parsed, quality);
@@ -162,7 +166,7 @@ async function fetchFlat(url: string, ctx: FetchCtx): Promise<RawPlaylist | null
 }
 
 /** `<channel>/videos` → `<channel>/<tab>` regardless of which tab was pasted. */
-function channelTabUrl(normalized: string, tab: string): string {
+export function channelTabUrl(normalized: string, tab: string): string {
   const base = normalized.replace(/\/(videos|shorts|streams|live|featured|community|channels|about|playlists|podcasts|courses)\/?$/i, '');
   return `${base}/${tab}`;
 }
@@ -206,48 +210,62 @@ export function mergeChannelVideos(lists: PlaylistVideo[][]): { videos: Playlist
 }
 
 /**
- * Channel archive: uploads + podcast sessions + courses + the channel's own
- * playlists, de-duplicated. Every shelf is best-effort — tabs that do not
- * exist on the channel resolve to nothing and are skipped.
+ * Channel archive: the user-selected sections (default: everything) —
+ * uploads + Shorts + live streams + podcast sessions + courses + the
+ * channel's own playlists, de-duplicated. The main fetch already in hand
+ * supplies channel metadata and the uploads list. Every other shelf is
+ * best-effort — tabs that do not exist on the channel resolve to nothing
+ * and are skipped, and unselected sections are never fetched at all.
  */
 async function buildChannelArchive(
   main: RawPlaylist,
   parsed: { playlistId?: string; videoId?: string; normalized?: string },
   quality: VideoQuality,
-  ctx: FetchCtx
+  ctx: FetchCtx,
+  requestedSections?: readonly ChannelSection[]
 ): Promise<PlaylistInfo> {
+  const sections = resolveChannelSections(requestedSections);
+  const wanted = new Set(sections);
   const base = buildYouTubePlaylist(main, { ...parsed, kind: 'channel' }, quality);
-  const uploads = base.videos.map((v) => ({ ...v, section: 'uploads' as const }));
-  const lists: PlaylistVideo[][] = [uploads];
+  const lists: PlaylistVideo[][] = [];
+  if (wanted.has('uploads')) {
+    lists.push(base.videos.map((v) => ({ ...v, section: 'uploads' as const })));
+  }
 
   const baseUrl = parsed.normalized ?? '';
   if (baseUrl) {
-    // Podcast sessions and courses: single flat fetches, skipped when absent.
-    for (const [tab, section] of [['podcasts', 'podcast'], ['courses', 'course']] as const) {
-      const data = await fetchFlat(channelTabUrl(baseUrl, tab), ctx);
+    // Shorts / streams / podcasts / courses: single flat fetches, skipped
+    // when absent. Shorts and streams get an explicit shelf title so they
+    // group (and save into their own subfolder) as e.g. `Channel/Shorts/…`.
+    for (const meta of CHANNEL_SECTION_META) {
+      if (meta.id === 'uploads' || meta.id === 'playlists' || !wanted.has(meta.id)) continue;
+      const data = await fetchFlat(channelTabUrl(baseUrl, meta.tab), ctx);
       if (!data) continue;
       const entries = Array.isArray(data.entries) ? data.entries.filter(Boolean) : [data];
-      const videos = mapRawEntries(entries, data, section);
+      const shelfTitle = meta.id === 'shorts' || meta.id === 'streams' ? meta.label : undefined;
+      const videos = mapRawEntries(entries, data, meta.tag, shelfTitle);
       if (videos.length) lists.push(videos);
     }
 
-    // The channel's playlists shelf: expand playlist refs (capped) so course
-    // and series playlists the channel curates are archived too.
-    const shelf = await fetchFlat(channelTabUrl(baseUrl, 'playlists'), ctx);
-    if (shelf && Array.isArray(shelf.entries)) {
-      const refs = shelf.entries
-        .filter(Boolean)
-        .filter(isPlaylistRef)
-        .slice(0, 10);
-      for (const ref of refs) {
-        const refUrl = playlistRefUrl(ref);
-        if (!refUrl) continue;
-        const data = await fetchFlat(refUrl, ctx);
-        if (!data) continue;
-        const entries = Array.isArray(data.entries) ? data.entries.filter(Boolean) : [data];
-        const title = ref.title?.trim() || data.title?.trim();
-        const videos = mapRawEntries(entries, data, 'playlist', title);
-        if (videos.length) lists.push(videos);
+    if (wanted.has('playlists')) {
+      // The channel's playlists shelf: expand playlist refs (capped) so
+      // course and series playlists the channel curates are archived too.
+      const shelf = await fetchFlat(channelTabUrl(baseUrl, 'playlists'), ctx);
+      if (shelf && Array.isArray(shelf.entries)) {
+        const refs = shelf.entries
+          .filter(Boolean)
+          .filter(isPlaylistRef)
+          .slice(0, 10);
+        for (const ref of refs) {
+          const refUrl = playlistRefUrl(ref);
+          if (!refUrl) continue;
+          const data = await fetchFlat(refUrl, ctx);
+          if (!data) continue;
+          const entries = Array.isArray(data.entries) ? data.entries.filter(Boolean) : [data];
+          const title = ref.title?.trim() || data.title?.trim();
+          const videos = mapRawEntries(entries, data, 'playlist', title);
+          if (videos.length) lists.push(videos);
+        }
       }
     }
   }
@@ -260,6 +278,7 @@ async function buildChannelArchive(
     kind: 'channel',
     videos,
     videoCount: videos.length,
+    sections: summarizeChannelSections(videos),
     ...(duplicateCount ? { duplicateCount } : {}),
     totalDurationSeconds,
     estimatedBytes: estimateBytes(totalDurationSeconds, quality)

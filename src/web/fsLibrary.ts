@@ -162,8 +162,9 @@ async function fileEntries(dir: FileSystemDirectoryHandle, prefix: string, out: 
       } catch {
         /* unreadable entry — skip */
       }
-    } else if (entry.kind === 'directory' && prefix.split('/').filter(Boolean).length < 2) {
-      // Two levels: Channel / Playlist / file (desktop channel archive parity).
+    } else if (entry.kind === 'directory' && prefix.split('/').filter(Boolean).length < 4) {
+      // Nested layouts: Playlist/file, plus channel archives at
+      // resources/<Channel>/<Section>/[Course|Playlist]/file (desktop parity).
       try {
         const sub = await dir.getDirectoryHandle(entry.name);
         await fileEntries(sub as unknown as FileSystemDirectoryHandle, prefix ? `${prefix}/${entry.name}` : entry.name, out);

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { FiAlertCircle, FiCheckSquare, FiSearch, FiSquare, FiUser, FiVideo } from 'react-icons/fi';
-import type { PlaylistInfo } from '@shared/types';
+import type { ChannelSection, PlaylistInfo } from '@shared/types';
+import { channelSectionOf, summarizeChannelSections } from '@shared/channelSections';
 import { formatBytes, formatDuration, formatLongDuration, toDisplayTitle } from '@shared/format';
 import { StatTile } from './ui';
 
@@ -11,6 +12,7 @@ export function PlaylistPanel({
   onToggle,
   onSelectAll,
   onSelectNone,
+  onSelectMany,
   estimatedBytes
 }: {
   playlist: PlaylistInfo;
@@ -18,6 +20,8 @@ export function PlaylistPanel({
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onSelectNone: () => void;
+  /** Select/deselect many ids at once (section chips, group headers). */
+  onSelectMany?: (ids: string[], select: boolean) => void;
   estimatedBytes: number;
 }): JSX.Element {
   const [filter, setFilter] = useState('');
@@ -31,6 +35,32 @@ export function PlaylistPanel({
   const unavailable = playlist.videos.filter((v) => !v.isAvailable).length;
 
   const isChannel = (playlist as { kind?: string }).kind === 'channel';
+
+  // Section chips (channel archives): one per present section, each toggling
+  // every available video in that section. Summaries come from the analyzer
+  // when present; otherwise they are derived from the videos themselves.
+  const sectionSummaries = useMemo(
+    () => (isChannel ? playlist.sections ?? summarizeChannelSections(playlist.videos) : []),
+    [isChannel, playlist.sections, playlist.videos]
+  );
+  const availableIdsBySection = useMemo(() => {
+    const map = new Map<ChannelSection, string[]>();
+    if (!isChannel) return map;
+    for (const v of playlist.videos) {
+      if (!v.isAvailable) continue;
+      const section = channelSectionOf(v);
+      const ids = map.get(section) ?? [];
+      ids.push(v.id);
+      map.set(section, ids);
+    }
+    return map;
+  }, [isChannel, playlist.videos]);
+  const toggleSection = (section: ChannelSection): void => {
+    const ids = availableIdsBySection.get(section) ?? [];
+    if (!ids.length || !onSelectMany) return;
+    onSelectMany(ids, !ids.every((id) => selected.has(id)));
+  };
+
   const groups = useMemo(() => {
     if (!isChannel) return null;
     const map = new Map<string, { videos: typeof playlist.videos; section?: string }>();
@@ -89,7 +119,7 @@ export function PlaylistPanel({
             {playlist.creator}
             {isChannel && (
               <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-cyan-300">
-                channel archive · saves into playlist subfolders
+                channel archive · saves under resources/&lt;Channel&gt;/&lt;Section&gt;
               </span>
             )}
           </p>
@@ -129,8 +159,45 @@ export function PlaylistPanel({
           <FiCheckSquare className="h-4 w-4 shrink-0 text-cyan-400" />
           <p className="text-xs text-cyan-200/90">
             {playlist.duplicateCount} repeated video{playlist.duplicateCount! > 1 ? 's' : ''} found across
-            uploads, courses and podcasts — kept once, so nothing downloads twice.
+            sections — kept once, so nothing downloads twice.
           </p>
+        </div>
+      )}
+
+      {isChannel && sectionSummaries.length > 0 && onSelectMany && (
+        <div className="mx-5 mb-4 flex flex-wrap items-center gap-1.5" aria-label="Channel sections">
+          <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            Keep sections:
+          </span>
+          {sectionSummaries.map((summary) => {
+            const ids = availableIdsBySection.get(summary.section) ?? [];
+            const selectedCount = ids.filter((id) => selected.has(id)).length;
+            const allSelected = ids.length > 0 && selectedCount === ids.length;
+            return (
+              <button
+                key={summary.section}
+                type="button"
+                disabled={ids.length === 0}
+                aria-pressed={allSelected}
+                aria-label={`${allSelected ? 'Clear' : 'Select all'} ${summary.label} videos`}
+                onClick={() => toggleSection(summary.section)}
+                title={`${summary.count} video${summary.count === 1 ? '' : 's'} · ${formatLongDuration(summary.totalDurationSeconds)} — click to ${allSelected ? 'deselect' : 'select'} this section`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  allSelected
+                    ? 'border-accent-400/50 bg-accent-500/20 text-accent-200'
+                    : selectedCount > 0
+                      ? 'border-white/25 bg-white/[0.08] text-slate-200'
+                      : 'border-white/10 bg-white/[0.04] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                } disabled:cursor-not-allowed disabled:opacity-40`}
+              >
+                {allSelected ? <FiCheckSquare className="h-3.5 w-3.5" /> : <FiSquare className="h-3.5 w-3.5" />}
+                {summary.label}
+                <span className="tabular-nums text-slate-400">
+                  {selectedCount}/{summary.availableCount}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -161,13 +228,34 @@ export function PlaylistPanel({
               group.section === 'course' ? 'Course'
               : group.section === 'podcast' ? 'Podcast'
               : group.section === 'playlist' ? 'Playlist'
+              : group.section === 'shorts' ? 'Shorts'
+              : group.section === 'streams' ? 'Live'
               : group.section === 'uploads' ? 'Uploads'
               : null;
+            const groupAvailableIds = items.filter((v) => v.isAvailable).map((v) => v.id);
+            const groupAllSelected =
+              groupAvailableIds.length > 0 && groupAvailableIds.every((id) => selected.has(id));
             return (
             <div key={name}>
               <div className="sticky top-0 flex items-center justify-between gap-2 bg-vault-900/95 px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 backdrop-blur">
                 <span className="truncate">{toDisplayTitle(name)}</span>
                 <span className="flex shrink-0 items-center gap-1.5">
+                  {onSelectMany && groupAvailableIds.length > 0 && (
+                    <button
+                      type="button"
+                      aria-pressed={groupAllSelected}
+                      aria-label={`${groupAllSelected ? 'Clear' : 'Select all videos in'} ${toDisplayTitle(name)}`}
+                      onClick={() => onSelectMany(groupAvailableIds, !groupAllSelected)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] font-bold normal-case tracking-wide transition ${
+                        groupAllSelected
+                          ? 'border-accent-400/50 bg-accent-500/20 text-accent-200'
+                          : 'border-white/10 bg-white/[0.05] text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      {groupAllSelected ? <FiCheckSquare className="h-3 w-3" /> : <FiSquare className="h-3 w-3" />}
+                      {groupAllSelected ? 'Clear' : 'Select'}
+                    </button>
+                  )}
                   {sectionLabel && (
                     <span className="rounded-full bg-white/[0.07] px-1.5 py-px text-[9px] font-bold normal-case tracking-wide text-slate-300">
                       {sectionLabel}
@@ -259,7 +347,7 @@ export function PlaylistPanel({
         )}
         {visible.length === 0 && (
           <p className="px-5 py-8 text-center text-sm text-slate-500">
-            No videos match “{filter}”.
+            {filter.trim() ? <>No videos match “{filter}”.</> : 'No videos to show.'}
           </p>
         )}
       </div>

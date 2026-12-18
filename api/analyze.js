@@ -5,9 +5,14 @@
  * Returns: { ok: true, data: PlaylistInfo } | { ok: false, error }
  *
  * Strategy:
- *  1. Validate + normalize to YouTube/Udemy only (same allow-list as desktop).
+ *  1. Validate + normalize to YouTube/Udemy only (same allow-list as desktop),
+ *     including bare channel handles ("@NationCre8tive") which rebuild to
+ *     `https://www.youtube.com/@NationCre8tive`.
  *  2. If yt-dlp is available on the host, run `--dump-single-json --flat-playlist`
- *     (20s cap for serverless) and map to PlaylistInfo.
+ *     (20s cap for serverless) and map to PlaylistInfo. Channels sweep the
+ *     caller-selected sections (uploads/shorts/streams/podcasts/courses/
+ *     playlists, best-effort per tab) — self-host for whole-channel fetches;
+ *     the hosted function will time out on very large channels.
  *  3. Otherwise, for single YouTube videos, fall back to oEmbed (no key needed)
  *     so the web app still works without a binary. Playlists need yt-dlp —
  *     return 503 with an actionable message.
@@ -31,7 +36,47 @@ function isYouTubeHost(host) {
   return h.endsWith('.youtube.com') || h === 'youtu.be';
 }
 
-function parseUrl(raw) {
+// Channel sections — mirror of shared/channelSections.ts (keep in sync).
+const CHANNEL_SECTIONS = ['uploads', 'shorts', 'streams', 'podcasts', 'courses', 'playlists'];
+const SECTION_TAG = { uploads: 'uploads', shorts: 'shorts', streams: 'streams', podcasts: 'podcast', courses: 'course', playlists: 'playlist' };
+const CHANNEL_TABS = new Set(['videos', 'shorts', 'streams', 'live', 'featured', 'community', 'channels', 'about', 'playlists', 'podcasts', 'courses', 'search']);
+const RESERVED_BARE = new Set([...CHANNEL_TABS, 'watch', 'playlist', 'results', 'feed', 'you', 'youtube.com', 'youtu.be', 'google.com', 'gmail.com']);
+const HANDLE_RE = /^([A-Za-z0-9][A-Za-z0-9._-]{1,28}[A-Za-z0-9])$/;
+
+function matchHandle(candidate) {
+  const m = HANDLE_RE.exec(candidate);
+  if (!m || m[1].includes('..') || m[1].endsWith('.')) return null;
+  return m[1];
+}
+
+/** "@Handle" / bare "Handle" / "youtube.com/@Handle[/tab]" → handle or null. */
+function normalizeHandleCandidate(raw) {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  const atMatch = /^@([^/]+)(?:\/([A-Za-z]+))?\/?$/.exec(trimmed);
+  if (atMatch) {
+    if (atMatch[2] && !CHANNEL_TABS.has(atMatch[2].toLowerCase())) return null;
+    return matchHandle(atMatch[1]);
+  }
+  if (!trimmed.includes('/') && !trimmed.includes('@')) {
+    if (RESERVED_BARE.has(trimmed.toLowerCase())) return null;
+    return matchHandle(trimmed);
+  }
+  const pathMatch = /^(?:https?:\/\/)?(?:[A-Za-z0-9-]+\.)*youtube\.com\/@([^/?#]+)(?:\/([A-Za-z]+))?\/?(?:[?#].*)?$/.exec(trimmed);
+  if (pathMatch) {
+    if (pathMatch[2] && !CHANNEL_TABS.has(pathMatch[2].toLowerCase())) return null;
+    return matchHandle(pathMatch[1]);
+  }
+  return null;
+}
+
+/** Unknown/empty selection means the entire channel (desktop parity). */
+function resolveSections(requested) {
+  if (!Array.isArray(requested) || !requested.length) return [...CHANNEL_SECTIONS];
+  return CHANNEL_SECTIONS.filter((s) => requested.includes(s));
+}
+
+export function parseUrl(raw) {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return { valid: false, reason: 'Enter a URL to continue.' };
   let url;
@@ -49,13 +94,30 @@ function parseUrl(raw) {
     if (!m) return { valid: false, platform: 'udemy', reason: 'That Udemy link is not a course or lecture URL.' };
     return { valid: true, platform: 'udemy', normalized: trimmed };
   }
+  // Bare handle (no scheme): checked before the host allow-list because
+  // "https://@handle" parses to a nonsense host. Rebuilt from the handle.
+  if (!trimmed.includes('://')) {
+    const handle = normalizeHandleCandidate(trimmed);
+    if (handle) {
+      return { valid: true, platform: 'youtube', kind: 'channel', normalized: `https://www.youtube.com/@${handle}` };
+    }
+  }
   if (!isYouTubeHost(host)) {
     return { valid: false, platform: 'youtube', reason: 'Only YouTube and Udemy links are supported right now.' };
   }
   const playlistId = url.searchParams.get('list');
+  if (playlistId) {
+    const videoId = url.searchParams.get('v') || (host.includes('youtu.be') ? url.pathname.slice(1).split(/[/?]/)[0] : null);
+    return { valid: true, platform: 'youtube', kind: 'playlist', playlistId, videoId, normalized: trimmed };
+  }
+  if (/^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)/.test(url.pathname)) {
+    if (url.pathname.startsWith('/@') && !normalizeHandleCandidate(url.pathname.slice(1).split('/')[0])) {
+      return { valid: false, platform: 'youtube', reason: 'That @handle does not look like a valid YouTube handle.' };
+    }
+    return { valid: true, platform: 'youtube', kind: 'channel', normalized: `https://www.youtube.com${url.pathname}` };
+  }
   const videoId = url.searchParams.get('v') || (host.includes('youtu.be') ? url.pathname.slice(1).split(/[/?]/)[0] : null);
-  const kind = playlistId ? 'playlist' : 'video';
-  return { valid: true, platform: 'youtube', kind, playlistId, videoId, normalized: trimmed };
+  return { valid: true, platform: 'youtube', kind: 'video', playlistId, videoId, normalized: trimmed };
 }
 
 function estimateBytes(totalSeconds, quality) {
@@ -142,7 +204,7 @@ function pickThumb(entry) {
   return [...list].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url;
 }
 
-function mapToPlaylist(data, parsed, quality, sourceUrl) {
+function mapToPlaylist(data, parsed, quality, sourceUrl, section, playlistTitleOverride) {
   const rawEntries = Array.isArray(data.entries) ? data.entries.filter(Boolean) : [data];
   // Same video can appear twice in a flat dump — keep the first, drop repeats.
   const seenIds = new Set();
@@ -157,7 +219,7 @@ function mapToPlaylist(data, parsed, quality, sourceUrl) {
     const title = entry.title?.trim() || 'Untitled video';
     const unavailable = !entry.title || entry.title === '[Deleted video]' || entry.title === '[Private video]'
       || ['private', 'needs_auth', 'subscriber_only', 'premium_only'].includes((entry.availability ?? '').toLowerCase());
-    const playlistTitle = entry.playlist_title?.trim?.() || entry.playlist?.trim?.() || undefined;
+    const playlistTitle = playlistTitleOverride || entry.playlist_title?.trim?.() || entry.playlist?.trim?.() || undefined;
     return {
       id: entry.id ?? `unknown-${i}`,
       title,
@@ -165,6 +227,7 @@ function mapToPlaylist(data, parsed, quality, sourceUrl) {
       thumbnail: pickThumb(entry),
       uploader: entry.uploader ?? entry.channel ?? data.uploader ?? data.channel,
       ...(playlistTitle ? { playlistTitle } : {}),
+      ...(section ? { section } : {}),
       url: entry.webpage_url || (entry.url?.startsWith('http') ? entry.url : `https://www.youtube.com/watch?v=${entry.id ?? ''}`),
       index: i + 1,
       isAvailable: !unavailable,
@@ -177,7 +240,7 @@ function mapToPlaylist(data, parsed, quality, sourceUrl) {
     title: data.title?.trim() || 'Untitled playlist',
     creator: data.uploader ?? data.channel ?? 'Unknown creator',
     platform: parsed.platform ?? 'youtube',
-    kind: Array.isArray(data.entries) ? 'playlist' : 'video',
+    kind: parsed.kind === 'channel' ? 'channel' : Array.isArray(data.entries) ? 'playlist' : 'video',
     ...(duplicateCount ? { duplicateCount } : {}),
     channelUrl: data.channel_url ?? data.uploader_url,
     thumbnail: pickThumb(data) ?? videos.find((v) => v.thumbnail)?.thumbnail,
@@ -188,6 +251,82 @@ function mapToPlaylist(data, parsed, quality, sourceUrl) {
     videos,
     sourceUrl,
     fetchedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Whole-channel sweep for the web build: uploads come from the main fetch,
+ * other selected tabs are best-effort extra fetches merged + de-duplicated
+ * (desktop analyzer parity; playlist expansion capped lower for timeouts).
+ */
+async function buildChannelPlaylist(mainData, parsed, quality, requestedSections) {
+  const wanted = new Set(resolveSections(requestedSections));
+  const base = mapToPlaylist(mainData, parsed, quality, parsed.normalized, 'uploads');
+  const lists = [];
+  if (wanted.has('uploads')) lists.push(base.videos);
+
+  const channelBase = parsed.normalized.replace(/\/(videos|shorts|streams|live|featured|community|channels|about|playlists|podcasts|courses)\/?$/i, '');
+  const tabUrl = (tab) => `${channelBase}/${tab}`;
+  const fetchTab = async (url) => JSON.parse((await runYtDlpJson(url)).trim());
+
+  for (const [sectionId, shelfTitle] of [['shorts', 'Shorts'], ['streams', 'Live streams'], ['podcasts', undefined], ['courses', undefined]]) {
+    if (!wanted.has(sectionId)) continue;
+    try {
+      const data = await fetchTab(tabUrl(sectionId));
+      const mapped = mapToPlaylist(data, parsed, quality, parsed.normalized, SECTION_TAG[sectionId], shelfTitle);
+      if (mapped.videos.length) lists.push(mapped.videos);
+    } catch { /* shelf absent on this channel — skip silently */ }
+  }
+
+  if (wanted.has('playlists')) {
+    try {
+      const shelf = await fetchTab(tabUrl('playlists'));
+      const refs = (Array.isArray(shelf.entries) ? shelf.entries.filter(Boolean) : [])
+        .filter((e) => (e._type ?? '').toLowerCase().includes('playlist') || /[?&]list=|\/playlist\?|\/podcasts\//i.test(e.webpage_url ?? e.url ?? ''))
+        .slice(0, 5);
+      for (const ref of refs) {
+        const refUrl = ref.webpage_url || (ref.url?.startsWith('http') ? ref.url : null);
+        if (!refUrl) continue;
+        try {
+          const data = await fetchTab(refUrl);
+          const mapped = mapToPlaylist(data, parsed, quality, parsed.normalized, 'playlist', ref.title?.trim() || data.title?.trim());
+          if (mapped.videos.length) lists.push(mapped.videos);
+        } catch { /* one bad playlist must not sink the archive */ }
+      }
+    } catch { /* no playlists shelf — skip */ }
+  }
+
+  const seen = new Set();
+  const videos = [];
+  for (const list of lists) {
+    for (const video of list) {
+      if (seen.has(video.id)) continue;
+      seen.add(video.id);
+      videos.push(video);
+    }
+  }
+  videos.forEach((video, i) => { video.index = i + 1; });
+  const duplicateCount = lists.reduce((sum, l) => sum + l.length, 0) - videos.length;
+  const total = videos.reduce((s, v) => s + v.durationSeconds, 0);
+
+  const tagToSection = { uploads: 'uploads', shorts: 'shorts', streams: 'streams', podcast: 'podcasts', course: 'courses', playlist: 'playlists' };
+  const labels = { uploads: 'Full videos', shorts: 'Shorts', streams: 'Live streams', podcasts: 'Podcasts', courses: 'Courses', playlists: 'Playlists' };
+  const sections = CHANNEL_SECTIONS.map((sectionId) => {
+    const inSection = videos.filter((v) => (tagToSection[v.section ?? 'uploads'] ?? 'uploads') === sectionId);
+    return inSection.length
+      ? { section: sectionId, label: labels[sectionId], count: inSection.length, availableCount: inSection.filter((v) => v.isAvailable).length, totalDurationSeconds: inSection.reduce((s, v) => s + v.durationSeconds, 0) }
+      : null;
+  }).filter(Boolean);
+
+  return {
+    ...base,
+    kind: 'channel',
+    videos,
+    videoCount: videos.length,
+    sections,
+    ...(duplicateCount ? { duplicateCount } : {}),
+    totalDurationSeconds: total,
+    estimatedBytes: estimateBytes(total, quality),
   };
 }
 
@@ -232,7 +371,7 @@ export default async function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
-  const { url, quality = '1080p' } = body ?? {};
+  const { url, quality = '1080p', channelSections } = body ?? {};
   const parsed = parseUrl(url ?? '');
   if (!parsed.valid) return res.status(400).json({ ok: false, error: parsed.reason ?? 'Invalid URL.' });
 
@@ -240,7 +379,10 @@ export default async function handler(req, res) {
   try {
     const stdout = await runYtDlpJson(parsed.normalized);
     const data = JSON.parse(stdout.trim());
-    return res.status(200).json({ ok: true, data: mapToPlaylist(data, parsed, quality, parsed.normalized) });
+    const playlist = parsed.kind === 'channel'
+      ? await buildChannelPlaylist(data, parsed, quality, channelSections)
+      : mapToPlaylist(data, parsed, quality, parsed.normalized);
+    return res.status(200).json({ ok: true, data: playlist });
   } catch (e) {
     if (e?.code !== 'YTDLP_MISSING') {
       // yt-dlp ran but the link failed — surface its message.

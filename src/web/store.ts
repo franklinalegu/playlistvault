@@ -187,8 +187,39 @@ export function analyzeUrl(): string {
   return `${apiBase()}/api/analyze`;
 }
 
-/** Filename-safe title with the right extension. Exported for engine + UI. */
+/** Filename-safe title stem (no extension). Exported for engine + UI. */
+export function safeFileStem(title: string): string {
+  return title.replace(/[\\/:*?"<>|#%{}$!'@+`=]/g, '').trim().slice(0, 120) || 'video';
+}
+
+/** Filename-safe title with the requested default extension. Exported for engine + UI. */
 export function safeFilename(title: string, audioOnly: boolean): string {
-  const stem = title.replace(/[\\/:*?"<>|#%{}$!'@+`=]/g, '').trim().slice(0, 120) || 'video';
-  return `${stem}.${audioOnly ? 'mp3' : 'mp4'}`;
+  return `${safeFileStem(title)}.${audioOnly ? 'mp3' : 'mp4'}`;
+}
+
+const MIME_EXTENSION: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/x-matroska': 'mkv',
+  'video/webm': 'webm',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'opus',
+  'audio/flac': 'flac',
+  'audio/wav': 'wav',
+};
+
+/**
+ * The extension the server actually produced for this download — from its
+ * Content-Disposition filename first, then its Content-Type. The saved name
+ * must match the bytes (a WebM stream labelled .mp4 is a broken file), so
+ * callers fall back to safeFilename's default only when both are absent.
+ */
+export function extensionFromResponse(disposition: string | null, contentType: string | null): string | null {
+  const match = disposition ? /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition) : null;
+  const filename = match?.[1]?.trim();
+  const extMatch = filename ? /\.([A-Za-z0-9]{2,5})$/.exec(filename) : null;
+  const fromName = extMatch?.[1]?.toLowerCase();
+  if (fromName) return fromName;
+  const mime = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  return MIME_EXTENSION[mime] ?? null;
 }

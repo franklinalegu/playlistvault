@@ -15,7 +15,9 @@ import {
   emitJobDone,
   emitProgress,
   loadJobs,
+  extensionFromResponse,
   recordSave,
+  safeFileStem,
   safeFilename,
   saveJobs,
   videoFileUrl,
@@ -227,12 +229,33 @@ async function downloadItem(job: DownloadJob, item: DownloadItem, signal: AbortS
     const count = job.items.length || 1;
     const width = Math.max(2, String(Math.max(count, 1)).length);
     const prefix = job.options.numberFiles ? `${String(item.index).padStart(width, '0')} - ` : '';
-    const filename = `${prefix}${safeFilename(item.title, job.options.audioOnly)}`;
+    // Extension must match the bytes the server sent (it reports the real
+    // container in Content-Disposition/Content-Type) — never a guessed .mp4.
+    const ext =
+      extensionFromResponse(res.headers.get('content-disposition'), contentType) ??
+      (job.options.audioOnly ? 'mp3' : 'mp4');
+    const filename = `${prefix}${safeFileStem(item.title)}.${ext}`;
     const parts: string[] = [];
-    if (job.options.createPlaylistFolder) parts.push(sanitizeFolder(job.playlistTitle));
-    if (item.subfolder && item.subfolder !== parts[0]) parts.push(sanitizeFolder(item.subfolder));
+    const rawSubfolder = item.subfolder?.trim() ?? '';
+    if (rawSubfolder.startsWith('resources/')) {
+      // Channel archive: subfolder already carries the full
+      // resources/<Channel>/<Section>/… path (desktop parity).
+      for (const segment of rawSubfolder.split('/')) parts.push(sanitizeFolder(segment));
+    } else {
+      if (job.options.createPlaylistFolder) parts.push(sanitizeFolder(job.playlistTitle));
+      if (rawSubfolder && rawSubfolder !== parts[0]) {
+        for (const segment of rawSubfolder.split('/')) parts.push(sanitizeFolder(segment));
+      }
+    }
     const subfolder = parts.length ? parts.join('/') : undefined;
-    const mime = job.options.audioOnly ? 'audio/mpeg' : 'video/mp4';
+    const mime =
+      ext === 'mkv' ? 'video/x-matroska'
+      : ext === 'webm' ? 'video/webm'
+      : ext === 'm4a' ? 'audio/mp4'
+      : ext === 'opus' ? 'audio/ogg'
+      : ext === 'flac' ? 'audio/flac'
+      : ext === 'wav' ? 'audio/wav'
+      : job.options.audioOnly ? 'audio/mpeg' : 'video/mp4';
 
     const libraryPath = await writeLibraryFile(filename, chunks, mime, subfolder);
     if (libraryPath) {

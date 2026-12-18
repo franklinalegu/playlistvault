@@ -76,7 +76,8 @@ export function registerIpcHandlers(deps: Deps): void {
         req.quality,
         prefs.browserCookieSource,
         prefs.proxy,
-        prefs.cookiesFile
+        prefs.cookiesFile,
+        req.channelSections
       );
       activeAnalysis = handleRef;
       return handleRef;
@@ -377,7 +378,7 @@ export function registerIpcHandlers(deps: Deps): void {
   // ---------- Batch import ----------
 
   handle<string[]>(IPC.batchImportUrls, async (text: string) => {
-    const urlRegex = /https?:\/\/[^\s<>"']+/gi;
+    const urlRegex = /(?:https?:\/\/[^\s<>"']+|@[A-Za-z0-9._-]+)/gi;
     const matches = (text.match(urlRegex) ?? [])
       .map((candidate) => {
         const parsed = parseSourceUrl(candidate);

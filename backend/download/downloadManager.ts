@@ -16,6 +16,7 @@ import type {
 import { buildDownloadArgs } from './formats.js';
 import { runYtDlp, humanizeYtDlpError } from './ytdlp.js';
 import { parseProgressLine } from './progress.js';
+import { channelGroupSegments } from '@shared/channelSections';
 import { padIndex, sanitizeFilename, isSafeDestination } from '../util/sanitize.js';
 import { parseSourceUrl } from '../util/platform.js';
 import { findInfoJson, readVideoLinks, cleanupInfoJson, type VideoLinks } from '../manifest/linkExtractor.js';
@@ -205,7 +206,12 @@ export class DownloadManager extends EventEmitter {
       playlistTitle: playlist.title,
       playlistThumbnail: playlist.thumbnail,
       sourceUrl: playlist.sourceUrl,
-      destination: this.resolveJobFolder(destination, playlist.title, options),
+      destination: this.resolveJobFolder(
+        destination,
+        playlist.title,
+        options,
+        playlist.kind === 'channel' || parseSourceUrl(playlist.sourceUrl).kind === 'channel'
+      ),
       options,
       status: 'queued',
       order: this.orderCounter++,
@@ -714,37 +720,51 @@ export class DownloadManager extends EventEmitter {
     const prefix = job.options.numberFiles
       ? `${padIndex(item.index, job.items.length)} - `
       : '';
-    // Channel archives enumerate many playlists: keep each playlist (or
-    // uploader when no playlist name is known) in its own subfolder so a
-    // 500-video channel stays browsable in Explorer and in-app.
-    const subfolder = this.channelSubfolder(job, video);
-    // %(ext)s is a yt-dlp placeholder, not user input.
-    if (subfolder) {
-      return path.join(job.destination, subfolder, `${prefix}${safeTitle}.%(ext)s`);
+    // Channel archives are grouped by section (Full videos/Shorts/Courses/…)
+    // under resources/<Channel>/ so a 500-video channel stays browsable in
+    // Explorer and in-app. Non-channel jobs keep the flat per-playlist layout.
+    // %(ext)s is a yt-dlp placeholder: the saved file always carries the
+    // video's real container/audio extension, and sidecar pages reuse the
+    // same stem (see writePerVideoManifest).
+    const segments = this.channelSubfolder(job, video);
+    if (segments) {
+      return path.join(
+        job.destination,
+        ...segments.map((s) => sanitizeFilename(s, 80)),
+        `${prefix}${safeTitle}.%(ext)s`
+      );
     }
     return path.join(job.destination, `${prefix}${safeTitle}.%(ext)s`);
   }
 
-  /** Subfolder for channel-archive items; null keeps the current flat layout. */
-  private channelSubfolder(job: DownloadJob, video?: PlaylistVideo): string | null {
+  /**
+   * Relative folder segments grouping one channel item by section:
+   * `Full videos`, `Shorts`, `Live streams`, `Podcasts/<show>`,
+   * `Courses/<course>`, `Playlists/<playlist>`. Null for non-channel jobs.
+   */
+  private channelSubfolder(job: DownloadJob, video?: PlaylistVideo): string[] | null {
     if (parseSourceUrl(job.sourceUrl).kind !== 'channel') return null;
-    const raw = video?.playlistTitle?.trim() || video?.uploader?.trim();
-    if (!raw) return null;
-    const folder = sanitizeFilename(raw, 80);
-    // Avoid nesting when the subfolder equals the job folder itself.
-    if (!folder || folder.toLowerCase() === sanitizeFilename(job.playlistTitle, 80).toLowerCase()) {
-      return null;
-    }
-    return folder;
+    return video ? channelGroupSegments(video) : ['Full videos'];
   }
 
   private resolveJobFolder(
     destination: string,
     playlistTitle: string,
-    options: DownloadOptions
+    options: DownloadOptions,
+    isChannel = false
   ): string {
-    if (!options.createPlaylistFolder) return path.resolve(destination);
-    return path.join(path.resolve(destination), sanitizeFilename(playlistTitle, 80));
+    const root = path.resolve(destination);
+    if (isChannel) {
+      // Every channel download lives under one predictable root:
+      // <destination>/resources/<Channel>/… (or just resources/ when the
+      // user turned playlist folders off).
+      const resources = path.join(root, 'resources');
+      return options.createPlaylistFolder
+        ? path.join(resources, sanitizeFilename(playlistTitle, 80))
+        : resources;
+    }
+    if (!options.createPlaylistFolder) return root;
+    return path.join(root, sanitizeFilename(playlistTitle, 80));
   }
 
   /** Look for an already-downloaded file matching this item's base name. */
@@ -754,34 +774,37 @@ export class DownloadManager extends EventEmitter {
       ? `${padIndex(item.index, job.items.length)} - `
       : '';
     const base = `${prefix}${safeTitle}`;
-    const isMatch = (f: string): boolean =>
-      f.startsWith(base) && !f.endsWith('.part') && !f.endsWith('.ytdl');
-    try {
-      const files = await fsp.readdir(job.destination);
-      const direct = files.find(isMatch);
-      if (direct) return path.join(job.destination, direct);
-      // Channel archives live one level deeper (playlist subfolders).
-      for (const entry of files) {
-        const full = path.join(job.destination, entry);
-        let stat: import('node:fs').Stats | null = null;
-        try {
-          stat = await fsp.stat(full);
-        } catch {
-          continue;
-        }
-        if (!stat.isDirectory()) continue;
-        try {
-          const nested = await fsp.readdir(full);
-          const match = nested.find(isMatch);
-          if (match) return path.join(full, match);
-        } catch {
-          continue;
+    // Require `<base>.<ext>` with a single extension segment so sidecars
+    // sharing the stem (`<base>.links.html`, `<base>.info.json`, subtitle
+    // tracks, `.part` fragments) are never mistaken for the media file.
+    const isMatch = (f: string): boolean => {
+      if (!f.startsWith(`${base}.`)) return false;
+      const ext = f.slice(base.length + 1);
+      return ext.length > 0 && !ext.includes('.');
+    };
+    // Channel archives nest as Section/[Course|Playlist]/file — walk a few
+    // levels so duplicate-skipping keeps working there (and for flat jobs
+    // the extra walk simply finds nothing).
+    const search = async (dir: string, depth: number): Promise<string | undefined> => {
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true });
+      } catch {
+        return undefined;
+      }
+      for (const entry of entries) {
+        if (entry.isFile() && isMatch(entry.name)) return path.join(dir, entry.name);
+      }
+      if (depth < 4) {
+        for (const entry of entries) {
+          if (!entry.isDirectory()) continue;
+          const found = await search(path.join(dir, entry.name), depth + 1);
+          if (found) return found;
         }
       }
       return undefined;
-    } catch {
-      return undefined;
-    }
+    };
+    return search(job.destination, 0);
   }
 
   private toHistoryEntry(job: DownloadJob, startedAt: string): HistoryEntry {

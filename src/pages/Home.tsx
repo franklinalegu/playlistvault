@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FiAlertCircle, FiCopy, FiDownload, FiExternalLink, FiLink, FiSearch, FiSettings, FiUpload, FiX } from 'react-icons/fi';
-import type { DownloadOptions, PlaylistInfo } from '@shared/types';
+import { FiAlertCircle, FiAtSign, FiCheckSquare, FiCopy, FiDownload, FiExternalLink, FiLink, FiSearch, FiSettings, FiSquare, FiUpload, FiX } from 'react-icons/fi';
+import type { ChannelSection, DownloadOptions, PlaylistInfo } from '@shared/types';
+import {
+  ALL_CHANNEL_SECTIONS,
+  CHANNEL_SECTION_META,
+  looksLikeYouTubeChannelInput,
+  normalizeYouTubeHandle,
+  resolveChannelSections,
+} from '@shared/channelSections';
 import { estimateBytes } from '@shared/format';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -29,6 +36,22 @@ export function Home(): JSX.Element {
   const [destination, setDestination] = useState(settings.defaultDestination);
   const [starting, setStarting] = useState(false);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
+  /** Channel sections to sweep when the input is a handle/channel URL. */
+  const [channelSections, setChannelSections] = useState<ChannelSection[]>([...ALL_CHANNEL_SECTIONS]);
+
+  const channelHandle = normalizeYouTubeHandle(url);
+  const isChannelInput = looksLikeYouTubeChannelInput(url);
+
+  /** Toggle a pre-fetch channel section; at least one section must stay on. */
+  const toggleChannelSection = useCallback((section: ChannelSection) => {
+    setChannelSections((prev) =>
+      prev.includes(section)
+        ? prev.length > 1
+          ? prev.filter((s) => s !== section)
+          : prev
+        : resolveChannelSections([...prev, section])
+    );
+  }, []);
 
   /**
    * True once the user has picked a folder for *this* download, which stops
@@ -52,12 +75,17 @@ export function Home(): JSX.Element {
     async (target: string) => {
       const trimmed = target.trim();
       if (!trimmed) return;
-      const result = await analyze(trimmed, options.quality);
+      // Handles/channel URLs sweep only the picked sections (default: all);
+      // playlists, videos and Udemy links ignore the section list entirely.
+      const sections = looksLikeYouTubeChannelInput(trimmed)
+        ? resolveChannelSections(channelSections)
+        : undefined;
+      const result = await analyze(trimmed, options.quality, sections);
       if (result) {
         setSelected(new Set(result.videos.filter((v) => v.isAvailable).map((v) => v.id)));
       }
     },
-    [analyze, options.quality]
+    [analyze, options.quality, channelSections]
   );
 
   // Clipboard monitoring: offer to load a copied playlist link.
@@ -190,7 +218,7 @@ export function Home(): JSX.Element {
   return (
     <PageShell
       title="Download a playlist"
-      subtitle="v6 · Paste a YouTube or Udemy playlist, course, video — or a whole channel. Neo engine handles the rest."
+      subtitle="v6 · Paste a YouTube or Udemy playlist, course, video — or just a channel @handle to archive the whole channel, section by section."
     >
       {/* v6 Hero — prominent, unmistakably new */}
       <div className="mb-6 rounded-[22px] border border-white/[0.08] bg-gradient-to-br from-violet-500/[0.09] via-accent-500/[0.07] to-cyan-400/[0.08] p-[1px] shadow-v6-glow">
@@ -234,7 +262,7 @@ export function Home(): JSX.Element {
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://www.udemy.com/course/…, a YouTube playlist, or a channel"
+          placeholder="@handle, a YouTube playlist or video link, or a Udemy course…"
           aria-label="Playlist URL"
           autoFocus
           spellCheck={false}
@@ -274,6 +302,61 @@ export function Home(): JSX.Element {
           </>
         )}
       </form>
+
+      {isChannelInput && !playlist && (
+        <div className="glass mb-6 -mt-3 p-4" role="group" aria-label="Channel sections to fetch">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-300">
+              <FiAtSign className="h-3.5 w-3.5 text-accent-300" />
+              Channel sections
+              {channelHandle && (
+                <span className="normal-case tracking-normal text-slate-500">
+                  · youtube.com/@{channelHandle}
+                </span>
+              )}
+            </p>
+            {channelSections.length < ALL_CHANNEL_SECTIONS.length ? (
+              <button
+                type="button"
+                onClick={() => setChannelSections([...ALL_CHANNEL_SECTIONS])}
+                className="text-[11px] font-medium text-accent-300 transition hover:text-accent-200"
+              >
+                Entire channel
+              </button>
+            ) : (
+              <span className="text-[11px] text-slate-500">fetching the entire channel</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {CHANNEL_SECTION_META.map((meta) => {
+              const active = channelSections.includes(meta.id);
+              return (
+                <button
+                  key={meta.id}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`${active ? 'Exclude' : 'Include'} ${meta.label}`}
+                  title={meta.description}
+                  onClick={() => toggleChannelSection(meta.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-accent-400/50 bg-accent-500/20 text-accent-200'
+                      : 'border-white/10 bg-white/[0.04] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                  }`}
+                >
+                  {active ? <FiCheckSquare className="h-3.5 w-3.5" /> : <FiSquare className="h-3.5 w-3.5" />}
+                  {meta.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Only the ticked sections are fetched — then pick the exact files below. Downloads save
+            under <span className="text-slate-300">resources/&lt;Channel&gt;/&lt;Section&gt;/</span> with
+            each file’s real extension.
+          </p>
+        </div>
+      )}
 
       <BatchImportModal
         isOpen={batchImportOpen}
@@ -424,6 +507,16 @@ export function Home(): JSX.Element {
                 setSelected(new Set(playlist.videos.filter((v) => v.isAvailable).map((v) => v.id)))
               }
               onSelectNone={() => setSelected(new Set())}
+              onSelectMany={(ids, select) =>
+                setSelected((prev) => {
+                  const next = new Set(prev);
+                  for (const id of ids) {
+                    if (select) next.add(id);
+                    else next.delete(id);
+                  }
+                  return next;
+                })
+              }
             />
 
             <OptionsPanel

@@ -9,6 +9,22 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 /** Download source platform. Extensible — add a platform here and in the URL parser. */
 export type SourcePlatform = 'youtube' | 'udemy';
 
+/**
+ * A selectable slice of a YouTube channel archive. Ids match the channel tab
+ * names (`/<tab>`) so a section maps 1:1 onto one yt-dlp sweep; the per-video
+ * `section` tag on PlaylistVideo (below) keeps the legacy singular values.
+ */
+export type ChannelSection = 'uploads' | 'shorts' | 'streams' | 'podcasts' | 'courses' | 'playlists';
+
+/** Present-section rollup for a channel archive, shown as selectable chips in the UI. */
+export interface ChannelSectionSummary {
+  section: ChannelSection;
+  label: string;
+  count: number;
+  availableCount: number;
+  totalDurationSeconds: number;
+}
+
 export type VideoQuality =
   | 'best'
   | '2160p'
@@ -42,8 +58,8 @@ export interface PlaylistVideo {
   uploader?: string;
   /** Owning playlist name when known (channel uploads enumerate many playlists). */
   playlistTitle?: string;
-  /** Which channel shelf this video came from (uploads, course, podcast, playlist). */
-  section?: 'uploads' | 'course' | 'podcast' | 'playlist';
+  /** Which channel shelf this video came from (uploads, shorts, streams, course, podcast, playlist). */
+  section?: 'uploads' | 'shorts' | 'streams' | 'course' | 'podcast' | 'playlist';
   url: string;
   /** 1-based position within the playlist as reported by the source. */
   index: number;
@@ -71,6 +87,8 @@ export interface PlaylistInfo {
   videoCount: number;
   /** Repeats removed when merging channel shelves (same video in uploads + course, …). */
   duplicateCount?: number;
+  /** Per-section video counts/durations for channel archives (drives section chips). */
+  sections?: ChannelSectionSummary[];
   totalDurationSeconds: number;
   /** Rough byte estimate for the currently selected quality. */
   estimatedBytes: number;
@@ -348,6 +366,11 @@ export interface AnalyzeRequest {
   url: string;
   quality: VideoQuality;
   browserCookieSource?: BrowserCookieSource;
+  /**
+   * Channel only: which sections to sweep (uploads, shorts, …). Omit or
+   * empty means the entire channel. Ignored for playlists/videos/Udemy.
+   */
+  channelSections?: ChannelSection[];
 }
 
 export interface StartJobRequest {

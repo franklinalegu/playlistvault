@@ -40,8 +40,9 @@ import {
   loadSaves,
   ok,
   readJson,
+  extensionFromResponse,
   recordSave,
-  safeFilename,
+  safeFileStem,
   saveHistory,
   saveJobs,
   subscribeJobDone,
@@ -51,6 +52,7 @@ import {
   type JobDoneCb,
   type ProgressCb,
 } from './store';
+import { channelGroupFolder, sanitizeFolderSegment } from '@shared/channelSections';
 import { abortWebJob, pumpWebQueue } from './engine';
 import { listLibraryFiles, pickLibraryDir, readLibraryFile, supportsLibraryFolder } from './fsLibrary';
 import { toDisplayTitle } from '@shared/format';
@@ -71,7 +73,11 @@ async function postAnalyze(req: AnalyzeRequest): Promise<ApiResult<PlaylistInfo>
   const res = await fetch(analyzeUrl(), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url: req.url, quality: req.quality ?? '1080p' }),
+    body: JSON.stringify({
+      url: req.url,
+      quality: req.quality ?? '1080p',
+      ...(req.channelSections?.length ? { channelSections: req.channelSections } : {}),
+    }),
   });
   const json = (await res.json().catch(() => null)) as ApiResult<PlaylistInfo> | { error?: string } | null;
   if (!json) return fail(`Analyze failed (HTTP ${res.status}).`);
@@ -80,7 +86,13 @@ async function postAnalyze(req: AnalyzeRequest): Promise<ApiResult<PlaylistInfo>
   return fail(msg);
 }
 
-async function downloadViaBrowser(url: string, filename: string): Promise<void> {
+/**
+ * Save one streamed file, naming it `<stem>.<real ext>`: the server reports
+ * the container it actually produced (Content-Disposition/Content-Type), so
+ * the extension always matches the bytes. Returns the filename used.
+ */
+async function downloadViaBrowser(url: string, stem: string, fallbackExt: string): Promise<string> {
+  let filename = `${stem}.${fallbackExt}`;
   // Prefer File System Access API so large files stream to disk, else anchor.
   const w = window as unknown as {
     showSaveFilePicker?: (opts?: unknown) => Promise<{
@@ -89,10 +101,12 @@ async function downloadViaBrowser(url: string, filename: string): Promise<void> 
   };
   if (w.showSaveFilePicker) {
     try {
-      const handle = await w.showSaveFilePicker({ suggestedName: filename });
-      const writable = await handle.createWritable();
       const res = await fetch(url);
       if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status})`);
+      const ext = extensionFromResponse(res.headers.get('content-disposition'), res.headers.get('content-type'));
+      if (ext) filename = `${stem}.${ext}`;
+      const handle = await w.showSaveFilePicker({ suggestedName: filename });
+      const writable = await handle.createWritable();
       const reader = res.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
@@ -100,10 +114,10 @@ async function downloadViaBrowser(url: string, filename: string): Promise<void> 
         await writable.write(value);
       }
       await writable.close();
-      return;
+      return filename;
     } catch (e) {
       // User cancelled the picker — do not fall through to anchor download.
-      if ((e as Error)?.name === 'AbortError') return;
+      if ((e as Error)?.name === 'AbortError') return filename;
     }
   }
   const a = document.createElement('a');
@@ -113,6 +127,7 @@ async function downloadViaBrowser(url: string, filename: string): Promise<void> 
   document.body.appendChild(a);
   a.click();
   a.remove();
+  return filename;
 }
 
 export function installWebVault(): void {
@@ -155,12 +170,15 @@ export function installWebVault(): void {
           status: 'queued',
           items: dedupeVideos(req.playlist.videos.filter((v) => req.selectedVideoIds.includes(v.id)))
             .map((v, i) => {
-              // Mirror the desktop channel archive: channel uploads land in
-              // per-playlist (or uploader) subfolders instead of one flat pile.
+              // Mirror the desktop channel archive layout exactly:
+              // resources/<Channel>/<Section>/… (or resources/<Section>/…
+              // when playlist folders are off), grouped Full videos / Shorts
+              // / Live streams / Podcasts / Courses / Playlists.
               const isChannel = (req.playlist as { kind?: string }).kind === 'channel';
-              const raw = isChannel ? v.playlistTitle?.trim() || (v as { uploader?: string }).uploader?.trim() : undefined;
-              const subfolder = raw
-                ? raw.replace(/[\\/:*?"<>|#%{}$!'@+`=]/g, '').trim().slice(0, 80) || undefined
+              const subfolder = isChannel
+                ? req.options.createPlaylistFolder
+                  ? `resources/${sanitizeFolderSegment(req.playlist.title, 'Channel')}/${channelGroupFolder(v)}`
+                  : `resources/${channelGroupFolder(v)}`
                 : undefined;
               return {
                 id: `${id}-item-${i}`,
@@ -426,10 +444,13 @@ export function installWebVault(): void {
 
 /** Trigger a browser save for one video via the server streaming endpoint. */
 export async function webDownloadItem(videoUrl: string, title: string, quality: string, audioOnly: boolean): Promise<void> {
-  const safe = safeFilename(title, audioOnly);
-  await downloadViaBrowser(videoFileUrl(videoUrl, quality, audioOnly), safe);
+  const filename = await downloadViaBrowser(
+    videoFileUrl(videoUrl, quality, audioOnly),
+    safeFileStem(title),
+    audioOnly ? 'mp3' : 'mp4'
+  );
   recordSave({
-    filename: safe,
+    filename,
     title,
     bytes: 0,
     savedAt: new Date().toISOString(),
