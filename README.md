@@ -15,7 +15,7 @@ A local-first offline media library for YouTube and Udemy — archive whole chan
 | **Analysis** | Paste a playlist, video or `youtu.be` link — or just a channel **@handle** (e.g. `@NationCre8tive`). Flat extraction reads even 1000+ item playlists in about a second, with title, creator, thumbnail, per-video duration and a size estimate. |
 | **Selection** | Per-video checkboxes, live filter, select all / clear. Private, deleted and members-only videos are detected and locked out with a reason. |
 | **Formats** | Quality from 360p to 4K or "best", MP4 / MKV / WebM containers, and audio-only extraction to MP3, M4A, Opus, FLAC or WAV. |
-| **English dubbing** *(v6.5)* | Opt-in **Convert to English audio** (per job, or as a Settings default): during download yt-dlp prefers YouTube's English track — original *or* auto-dubbed — whenever the video offers one, the queue prompts **"Converting to English…"** while it runs, and the resource-links page is generated from English-localized metadata with an *English audio* badge on converted files. Videos with no English track keep their original audio. |
+| **English dubbing** *(v6.5; AI re-dub v6.6)* | Opt-in **Convert to English audio** (per job, or as a Settings default): during download yt-dlp prefers YouTube's English track — original *or* auto-dubbed — whenever the video offers one, the queue prompts **"Converting to English…"** while it runs, and the resource-links page is generated from English-localized metadata with an *English audio* badge on converted files. Videos with no English track keep their original audio — unless **AI re-dub** (desktop) is also on: then the speech captions are translated and re-voiced in English (Edge neural voice, your pick) and muxed over the video, badged *AI English dub* in the manifest. Anything that fails leaves the original audio untouched. |
 | **Queue** | Multiple playlists, drag-to-reorder, per-job pause / resume / cancel / retry, and per-video retry. Bounded parallelism at both the job and video level. |
 | **Progress** | Live percentage, transfer speed and ETA per video and per job, throttled so huge playlists don't flood the UI. |
 | **Organisation** | Zero-padded numbering that sorts correctly in Explorer, sanitised filenames, optional per-playlist folders, and duplicate skipping so re-running a playlist only fetches what's missing. Filenames always carry the file's real extension (`%(ext)s` on desktop; the server-reported container on web), and each video's `<video>.links.html` sidecar shares its exact stem. |
@@ -119,7 +119,7 @@ The Android APK (Capacitor) has no local `/api/*` server, so set `VITE_API_BASE`
 | `npm run build` | Typecheck, then build renderer, main and preload |
 | `npm run build:web` | Typecheck, then build the web app to `dist/` (Vercel uses this) |
 | `npm run typecheck` | `tsc --noEmit` across both app and Node configs |
-| `npm test` | Run the Vitest suite (188 tests) |
+| `npm test` | Run the Vitest suite (210 tests, incl. 2 opt-in live e2e) |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run lint` | ESLint over `.ts` / `.tsx` |
 | `npm run fetch:binaries` | Download yt-dlp + FFmpeg (add `--no-ffmpeg` for yt-dlp only) |
@@ -180,7 +180,7 @@ The threat model here is that video titles, playlist names and URLs are all atta
 
 ### Testing
 
-188 unit tests cover the security-critical and parsing-critical code — filename sanitising, path traversal, destination guards, URL/handle parsing, yt-dlp argv construction, English-dub format selection, progress-line parsing, formatters, description-link extraction, manifest HTML escaping (including `javascript:`/`data:` URL rejection) and English-audio conversion markers, channel shelf merging with repeat removal, @handle channel sections and their `resources/<Channel>/<Section>/` output layout, per-video manifest pages, web API helpers (including extension-matched web filenames and the `englishDub` flag), and settings migration from v1.
+208 unit tests cover the security-critical and parsing-critical code — filename sanitising, path traversal, destination guards, URL/handle parsing, yt-dlp argv construction, English-dub format selection, AI re-dub caption parsing/translation/timeline planning, progress-line parsing, formatters, description-link extraction, manifest HTML escaping (including `javascript:`/`data:` URL rejection) and English-audio conversion markers, channel shelf merging with repeat removal, @handle channel sections and their `resources/<Channel>/<Section>/` output layout, per-video manifest pages, web API helpers (including extension-matched web filenames and the `englishDub` flag), and settings migration from v1. Two opt-in end-to-end tests exercise the live AI re-dub pipeline (Edge TTS synthesis + FFmpeg assembly/mux, with and without machine translation) and run only with `PV_REDOWN_E2E=1`, since they need network access and a local FFmpeg (`FFMPEG_PATH` overridable).
 
 ```bash
 npm test

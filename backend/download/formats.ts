@@ -183,8 +183,9 @@ export function buildDownloadArgs(params: {
 
   // The info JSON carries the full description, chapters and channel URL,
   // which is what the resource manifest is built from. It is deleted again
-  // once the manifest has absorbed it.
-  if (options.writeResourceManifest) {
+  // once the manifest has absorbed it. AI re-dubbing also needs it (audio
+  // language + caption tracks), even when no manifest is requested.
+  if (options.writeResourceManifest || options.aiRedubToEnglish) {
     args.push('--write-info-json');
   }
 

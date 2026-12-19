@@ -41,6 +41,8 @@ export interface VideoLinks {
   audioLanguage?: string;
   /** True when the downloaded audio track is English (original or dubbed). */
   englishAudio?: boolean;
+  /** True when the file's speech was AI re-dubbed into English after download. */
+  redubbed?: boolean;
   /** Populated when the info JSON was missing or unreadable. */
   note?: string;
 }

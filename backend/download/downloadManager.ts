@@ -14,6 +14,7 @@ import type {
   ProxyConfig
 } from '@shared/types';
 import { buildDownloadArgs } from './formats.js';
+import { redubDownloadedFile } from './redub.js';
 import { runYtDlp, humanizeYtDlpError } from './ytdlp.js';
 import { parseProgressLine } from './progress.js';
 import { channelGroupSegments } from '@shared/channelSections';
@@ -516,6 +517,12 @@ export class DownloadManager extends EventEmitter {
       // Record the conversion result on the item itself so the queue UI can
       // show exactly which files ended up with English audio.
       if (links.englishAudio) item.convertedToEnglish = true;
+      if (item.redubbedToEnglish) {
+        links.redubbed = true;
+        links.note = links.note
+          ? `${links.note} Audio re-dubbed to English (AI).`
+          : 'Audio re-dubbed to English (AI).';
+      }
       videos.push(links);
     }
 
@@ -528,7 +535,8 @@ export class DownloadManager extends EventEmitter {
       quality: job.options.quality,
       container: job.options.audioOnly ? job.options.audioFormat : job.options.container,
       audioOnly: job.options.audioOnly,
-      convertToEnglish: job.options.convertToEnglish === true
+      convertToEnglish: job.options.convertToEnglish === true,
+      aiRedub: job.options.aiRedubToEnglish === true
     };
     const { htmlPath } = await writeManifest(job.destination, meta, videos);
 
@@ -602,7 +610,12 @@ export class DownloadManager extends EventEmitter {
       const args = buildDownloadArgs({
         url: video.url,
         outputTemplate,
-        options: job.options,
+        // AI re-dubbing implies the English-track preference: try a real
+        // English track first, and only synthesize speech when none exists.
+        options: {
+          ...job.options,
+          convertToEnglish: job.options.convertToEnglish === true || job.options.aiRedubToEnglish === true
+        },
         ffmpegPath: resolveBinaries().ffmpeg,
         browserCookieSource: this.browserCookieSource,
         cookiesFile: this.cookiesFile,
@@ -653,6 +666,17 @@ export class DownloadManager extends EventEmitter {
           item.totalBytes = (await fileSize(item.outputPath)) || item.totalBytes;
           item.downloadedBytes = item.totalBytes;
         }
+
+        // AI re-dub: the file is safely on disk, so any failure here is
+        // non-fatal — the original audio is kept and the reason is noted.
+        if (job.options.aiRedubToEnglish && item.outputPath && (await exists(item.outputPath))) {
+          await this.runAiRedub(job, item);
+          if (this.cancelledJobs.has(job.id)) {
+            item.status = 'canceled';
+            return;
+          }
+        }
+
         this.emitProgress(job, true);
         this.emit('itemDone', job, item);
         return;
@@ -673,6 +697,52 @@ export class DownloadManager extends EventEmitter {
       // Exponential backoff before the next attempt.
       await delay(1500 * item.attempts);
     }
+  }
+
+  /**
+   * Run the AI re-dub pipeline over a just-downloaded file whose audio is
+   * not English. Shows the item as `converting` while speech is being
+   * synthesized; every outcome is recorded on the item (flags for the UI
+   * and manifest, a human note when re-dubbing was skipped/failed).
+   */
+  private async runAiRedub(job: DownloadJob, item: DownloadItem): Promise<void> {
+    const mediaPath = item.outputPath;
+    if (!mediaPath) return;
+    item.status = 'converting';
+    item.speedBytesPerSecond = 0;
+    item.etaSeconds = 0;
+    this.emitProgress(job, true);
+
+    const infoPath = await findInfoJson(mediaPath);
+    try {
+      const binaries = resolveBinaries();
+      const outcome = await redubDownloadedFile({
+        mediaPath,
+        infoJsonPath: infoPath,
+        ffmpegPath: binaries.ffmpeg,
+        ytDlpPath: binaries.ytDlp,
+        voice: job.options.redubVoice,
+        isCancelled: () => this.cancelledJobs.has(job.id) || this.pausedJobs.has(job.id)
+      });
+      if (outcome.status === 'redubbed') {
+        item.redubbedToEnglish = true;
+        item.convertedToEnglish = true;
+        item.note = `Speech re-dubbed to English (${outcome.segmentCount} segments from ${outcome.cueCount} captions).`;
+      } else if (outcome.status === 'skipped-english') {
+        item.convertedToEnglish = true;
+      } else {
+        item.note = `AI re-dub skipped: ${outcome.reason}`;
+      }
+    } catch (error) {
+      item.note = `AI re-dub failed (${error instanceof Error ? error.message : String(error)}); original audio kept.`;
+    } finally {
+      // No manifest will consume the sidecar, so do not leave it behind.
+      if (!job.options.writeResourceManifest) {
+        await cleanupInfoJson([infoPath]).catch(() => undefined);
+      }
+    }
+    item.status = 'completed';
+    this.emitProgress(job, true);
   }
 
   private applyProgress(job: DownloadJob, item: DownloadItem, line: string): void {

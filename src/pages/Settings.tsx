@@ -360,6 +360,14 @@ export function Settings(): JSX.Element {
               }
             />
             <Toggle
+              label="AI re-dub speech to English by default"
+              description="Desktop only: re-voice videos without an English track from their translated speech captions. Adds processing time per video."
+              checked={settings.defaultOptions.aiRedubToEnglish === true}
+              onChange={(aiRedubToEnglish) =>
+                void update({ defaultOptions: { ...settings.defaultOptions, aiRedubToEnglish } })
+              }
+            />
+            <Toggle
               label="Clipboard monitoring"
               description="Offer to analyze YouTube playlist links you copy anywhere in Windows."
               checked={settings.clipboardMonitoring}

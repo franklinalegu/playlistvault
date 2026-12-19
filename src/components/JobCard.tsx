@@ -127,13 +127,16 @@ export function JobCard({
             </div>
           </div>
 
-          {job.options.convertToEnglish && !isFinished && (
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-100">
-              <FiGlobe className="mt-0.5 shrink-0 text-sky-300" />
+          {(job.options.convertToEnglish || job.options.aiRedubToEnglish) && !isFinished && (
+            <div className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] leading-relaxed ${job.options.aiRedubToEnglish ? 'border-violet-500/30 bg-violet-500/10 text-violet-100' : 'border-sky-500/30 bg-sky-500/10 text-sky-100'}`}>
+              <FiGlobe className={`mt-0.5 shrink-0 ${job.options.aiRedubToEnglish ? 'text-violet-300' : 'text-sky-300'}`} />
               <p>
-                <strong className="font-semibold">Converting to English…</strong> This job downloads the English
-                (incl. auto-dubbed) audio track where one exists, and generates its resource links in English
-                where YouTube provides localized metadata.
+                <strong className="font-semibold">
+                  {job.options.aiRedubToEnglish ? 'Converting to English — AI re-dubbing…' : 'Converting to English…'}
+                </strong>{' '}
+                {job.options.aiRedubToEnglish
+                  ? 'This job downloads the English track where one exists and re-voices speech in English (AI) where it does not. Its resource links will be generated in English where available.'
+                  : 'This job downloads the English (incl. auto-dubbed) audio track where one exists, and generates its resource links in English where YouTube provides localized metadata.'}
               </p>
             </div>
           )}
@@ -230,12 +233,21 @@ export function JobCard({
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 text-xs text-slate-300">
                       <span className="truncate">{toDisplayTitle(item.title)}</span>
-                      {item.convertedToEnglish && (
+                      {item.redubbedToEnglish ? (
+                        <span className="shrink-0 rounded-full border border-violet-500/40 bg-violet-500/15 px-1.5 py-px text-[9px] font-semibold text-violet-300">
+                          AI English dub
+                        </span>
+                      ) : item.convertedToEnglish ? (
                         <span className="shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-px text-[9px] font-semibold text-emerald-300">
                           English audio
                         </span>
-                      )}
+                      ) : null}
                     </p>
+                    {item.note && !item.error && (
+                      <p className="truncate text-[11px] text-violet-300/80" title={item.note}>
+                        {item.note}
+                      </p>
+                    )}
                     {item.error ? (
                       <p className="truncate text-[11px] text-rose-400/80" title={item.error}>
                         {item.error}

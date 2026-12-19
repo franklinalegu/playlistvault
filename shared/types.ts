@@ -139,6 +139,16 @@ export interface DownloadOptions {
    * YouTube provides it. Videos without an English track keep their audio.
    */
   convertToEnglish?: boolean;
+  /**
+   * AI re-dub (desktop only): when the downloaded file has no English audio
+   * track, synthesize an English voice track from the video's speech
+   * captions (auto-translated where available, otherwise machine-translated)
+   * and mux it over the original video. Implies `convertToEnglish` track
+   * preference. Failure leaves the original audio untouched.
+   */
+  aiRedubToEnglish?: boolean;
+  /** Neural voice used for AI re-dubbing (see REDUB_VOICES). */
+  redubVoice?: string;
   createPlaylistFolder: boolean;
   concurrency: number;
   rateLimitKbps?: number;
@@ -170,6 +180,10 @@ export interface DownloadItem {
   sourceUrl?: string;
   /** True once the saved file's audio track was detected as English. */
   convertedToEnglish?: boolean;
+  /** True when the saved file's speech was AI re-dubbed into English. */
+  redubbedToEnglish?: boolean;
+  /** Non-fatal processing note (e.g. why a requested conversion was skipped). */
+  note?: string;
   /** Library subfolder (e.g. playlist name) so web/PWA mirrors desktop layout. */
   subfolder?: string;
   /**
@@ -481,6 +495,16 @@ export const IPC = {
   mediaReveal: 'media:reveal'
 } as const;
 
+/** Voices offered for AI re-dubbing (Microsoft Edge neural voices). */
+export const REDUB_VOICES: { value: string; label: string }[] = [
+  { value: 'en-US-GuyNeural', label: 'Guy — US male' },
+  { value: 'en-US-JennyNeural', label: 'Jenny — US female' },
+  { value: 'en-US-AriaNeural', label: 'Aria — US female (conversational)' },
+  { value: 'en-US-DavisNeural', label: 'Davis — US male (conversational)' },
+  { value: 'en-GB-SoniaNeural', label: 'Sonia — UK female' },
+  { value: 'en-GB-RyanNeural', label: 'Ryan — UK male' }
+];
+
 export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
   quality: '1080p',
   container: 'mp4',
@@ -493,6 +517,8 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
   skipDuplicates: true,
   writeResourceManifest: true,
   convertToEnglish: false,
+  aiRedubToEnglish: false,
+  redubVoice: 'en-US-GuyNeural',
   createPlaylistFolder: true,
   concurrency: 2,
   outputTemplate: { preset: 'default' },

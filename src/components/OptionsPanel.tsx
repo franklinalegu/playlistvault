@@ -6,6 +6,8 @@ import type {
   VideoContainer,
   VideoQuality
 } from '@shared/types';
+import { REDUB_VOICES } from '@shared/types';
+import { isWebBuild } from '@/web/detect';
 import { Select, Toggle } from './ui';
 
 const QUALITIES: { value: VideoQuality; label: string }[] = [
@@ -201,6 +203,17 @@ export function OptionsPanel({
           onChange={(convertToEnglish) => onChange({ convertToEnglish })}
         />
         <Toggle
+          label="AI re-dub speech to English"
+          description={
+            isWebBuild()
+              ? 'Desktop app only — web downloads use English tracks where available.'
+              : 'When no English track exists, transcribes the speech captions, translates them, and voices an English track over the video.'
+          }
+          checked={options.aiRedubToEnglish === true}
+          disabled={isWebBuild()}
+          onChange={(aiRedubToEnglish) => onChange({ aiRedubToEnglish })}
+        />
+        <Toggle
           label="Embed thumbnail"
           description={
             thumbnailSupported
@@ -227,6 +240,24 @@ export function OptionsPanel({
           English audio where YouTube offers an English (incl. auto-dubbed) track. The resource-links page will be
           generated from English-localized metadata where available. Videos with no English track keep their
           original audio.
+        </div>
+      )}
+
+      {options.aiRedubToEnglish && !isWebBuild() && (
+        <div className="mt-3 space-y-3">
+          <Select
+            label="Re-dub voice"
+            value={options.redubVoice ?? 'en-US-GuyNeural'}
+            onChange={(redubVoice) => onChange({ redubVoice })}
+            options={REDUB_VOICES}
+          />
+          <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-violet-100">
+            <strong className="font-semibold">AI re-dubbing:</strong> after download, videos without an English
+            track will be re-voiced in English from their speech captions (auto-translated, or machine-translated
+            when only source-language captions exist). Needs an internet connection and adds processing time
+            proportional to speech length. One narrator voice is used throughout; music and multi-speaker scenes
+            are approximated. If anything fails, the original audio is kept untouched.
+          </div>
         </div>
       )}
 
