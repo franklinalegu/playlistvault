@@ -24,7 +24,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # NOTE: no android-actions/setup-android step — v3 fails fast on
+      # current ubuntu-latest images. The hosted runner already ships
+      # the Android SDK ($ANDROID_HOME); the sdkmanager step below
+      # installs exactly what this build needs.
 
       - name: Install dependencies
         run: npm ci
@@ -40,8 +43,14 @@ jobs:
           npx cap copy android --verbose || echo "cap copy failed, continuing"
           ls -lh android/app/src/main/assets/public/ | head -20 || true
 
-      - name: Install Android SDK 34/36
-        run: sdkmanager "platforms;android-34" "platforms;android-36" "build-tools;34.0.0" "build-tools;36.0.0" || true
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" || true
 
       # Debug APK for manual sideload — no Play Store, no signing required
       - name: Build debug APK
