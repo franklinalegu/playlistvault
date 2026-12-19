@@ -35,7 +35,7 @@ const REPO = process.env.GITHUB_REPO || 'franklinalegu/playlistvault';
 const FALLBACK =
   'https://github.com/franklinalegu/playlistvault/releases/download/v5.2.5/PlaylistVault-5.2.5-x64.exe';
 const FALLBACK_MAC = 'https://github.com/franklinalegu/playlistvault/releases/latest';
-const FALLBACK_ANDROID = 'https://github.com/franklinalegu/playlistvault/releases/latest/download/app-release.apk';
+const FALLBACK_ANDROID = 'https://github.com/franklinalegu/playlistvault/releases/latest';
 
 /** Pick the Windows installer from a release's assets. */
 function findInstaller(assets) {

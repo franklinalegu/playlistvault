@@ -111,7 +111,11 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release*.apk
           retention-days: 90
 
-  # Attach APK to GitHub Release when tag is pushed (sideload distribution)
+  # Attach APK to GitHub Release when tag is pushed (sideload distribution).
+  # Publishes the debug-signed build renamed to app-release.apk: without
+  # ANDROID_KEYSTORE_* secrets the release build is unsigned, and Android
+  # refuses to install unsigned APKs at all. Once a release keystore is
+  # configured in secrets, switch this job to the release artifact.
   publish-apk:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build-apk
@@ -121,13 +125,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: PlaylistVault-android-release
+          name: PlaylistVault-android-debug
           path: ./apk
+
+      - name: Stage APK under its release name
+        run: mv apk/app-debug.apk apk/app-release.apk && ls -lh apk/
 
       - name: Attach APK to Release
         uses: softprops/action-gh-release@v2
         with:
-          files: apk/**/*.apk
+          files: apk/app-release.apk
           body: |
             **Android 10+ APK (sideload)** — no Play Store needed.
             1. Download `app-release.apk` (or `app-debug.apk` from workflow artifacts for PRs)
