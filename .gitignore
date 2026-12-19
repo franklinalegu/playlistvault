@@ -46,6 +46,8 @@ downloads/
 *.p12
 *.pem
 *.key
+*.keystore
+*.jks
 
 # Editor / OS noise
 .DS_Store

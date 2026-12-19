@@ -112,10 +112,10 @@ jobs:
           retention-days: 90
 
   # Attach APK to GitHub Release when tag is pushed (sideload distribution).
-  # Publishes the debug-signed build renamed to app-release.apk: without
-  # ANDROID_KEYSTORE_* secrets the release build is unsigned, and Android
-  # refuses to install unsigned APKs at all. Once a release keystore is
-  # configured in secrets, switch this job to the release artifact.
+  # Prefers the signed release APK when keystore secrets are configured
+  # (signed output is exactly app-release.apk); otherwise falls back to
+  # the debug-signed build renamed to app-release.apk, since Android
+  # refuses to install unsigned APKs at all.
   publish-apk:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build-apk
@@ -126,10 +126,24 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: PlaylistVault-android-debug
-          path: ./apk
+          path: ./apk-debug
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: PlaylistVault-android-release
+          path: ./apk-release
 
       - name: Stage APK under its release name
-        run: mv apk/app-debug.apk apk/app-release.apk && ls -lh apk/
+        run: |
+          mkdir -p apk
+          if [ -f apk-release/app-release.apk ]; then
+            echo 'Using signed release APK'
+            cp apk-release/app-release.apk apk/app-release.apk
+          else
+            echo 'No signed release APK; falling back to debug-signed build'
+            cp apk-debug/app-debug.apk apk/app-release.apk
+          fi
+          ls -lh apk/
 
       - name: Attach APK to Release
         uses: softprops/action-gh-release@v2
