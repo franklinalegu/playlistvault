@@ -40,7 +40,11 @@ jobs:
           echo "capacitor.config.ts:"
           cat capacitor.config.ts || true
           ls -la dist/ | head -20 || true
-          npx cap copy android --verbose || echo "cap copy failed, continuing"
+          # `cap sync` (not copy): also generates
+          # capacitor-cordova-android-plugins/cordova.variables.gradle,
+          # without which Gradle evaluation fails on a fresh checkout.
+          npx cap sync android --verbose
+          ls -la android/capacitor-cordova-android-plugins/ || true
           ls -lh android/app/src/main/assets/public/ | head -20 || true
 
       - name: Install Android SDK packages
