@@ -1,7 +1,7 @@
 {
   "name": "playlistvault",
   "version": "6.4.0",
-  "description": "PlaylistVault — download YouTube playlists you have the right to save, for offline viewing.",
+  "description": "PlaylistVault — a local-first offline media library for YouTube and Udemy channels, playlists, courses and videos across desktop, web/PWA, Android and browser extension.",
   "author": {
     "name": "Franklin Alegu"
   },

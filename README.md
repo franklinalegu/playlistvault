@@ -2,7 +2,7 @@
 
 Built by **Franklin Alegu (FA)**.
 
-A modern desktop app for downloading YouTube playlists for offline viewing — built with Electron, React, TypeScript, Vite and Tailwind CSS, powered by `yt-dlp` and FFmpeg.
+A local-first offline media library for YouTube and Udemy — archive whole channels, playlists, courses and single videos with clickable resource indexes, channel-following and a built-in offline player. Built with Electron, React, TypeScript, Vite and Tailwind CSS, powered by `yt-dlp` and FFmpeg, and available as a desktop app, web/PWA, Android app and browser extension.
 
 > **Responsible use.** PlaylistVault is intended for archiving content you own, content published under a licence that permits redistribution, or content you have explicit permission to save. Downloading copyrighted material without authorisation may breach YouTube's Terms of Service and the copyright law where you live. You are responsible for how you use this software.
 

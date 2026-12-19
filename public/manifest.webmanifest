@@ -1,7 +1,7 @@
 {
-  "name": "PlaylistVault — Save playlists for offline viewing",
+  "name": "PlaylistVault — Your offline YouTube and Udemy library",
   "short_name": "PlaylistVault",
-  "description": "Analyze YouTube playlists and Udemy courses in the browser. Install as an app or use instantly on the web.",
+  "description": "Archive YouTube channels, playlists and Udemy courses with clickable resource indexes, channel following and an offline player. Install as an app or use on the web.",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
