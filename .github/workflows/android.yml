@@ -43,7 +43,7 @@ jobs:
           # `cap sync` (not copy): also generates
           # capacitor-cordova-android-plugins/cordova.variables.gradle,
           # without which Gradle evaluation fails on a fresh checkout.
-          npx cap sync android --verbose
+          npx cap sync android
           ls -la android/capacitor-cordova-android-plugins/ || true
           ls -lh android/app/src/main/assets/public/ | head -20 || true
 
