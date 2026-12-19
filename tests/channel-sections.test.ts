@@ -175,10 +175,22 @@ describe('DownloadManager resources/ layout', () => {
   let dir: string;
   const managers: DownloadManager[] = [];
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const m of managers) m.shutdown();
     managers.length = 0;
-    if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+    if (!dir) return;
+    // On Windows CI the just-shut-down managers can still flush queue
+    // state asynchronously and AV/indexer locks delay deletion, racing
+    // rmdir into ENOTEMPTY. Retry briefly, then leave the temp dir to
+    // the OS — cleanup trouble must never fail the suite.
+    for (let attempt = 0; attempt < 25; attempt++) {
+      try {
+        await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        return;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
   });
 
   function channelPlaylist(): PlaylistInfo {
