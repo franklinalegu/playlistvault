@@ -50,7 +50,18 @@ jobs:
           ls "$ANDROID_HOME" || true
           echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" || true
+          "$SDKMANAGER" "platforms;android-36" "platforms;android-34" "build-tools;36.0.0" "build-tools;34.0.0" || true
+
+      # Stamp versionCode/versionName from package.json so sideloaded
+      # updates install cleanly over older APKs (both were hardcoded
+      # 1/"1.0", which blocks Android treating a new APK as an update).
+      - name: Stamp APK version from package.json
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          CODE="$(node -e "const p=process.argv.slice(1).map(Number); console.log(p[0]*10000+p[1]*100+p[2])" $(echo "$VERSION" | tr '.' ' '))"
+          sed -i "s/versionCode 1\$/versionCode $CODE/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
 
       # Debug APK for manual sideload — no Play Store, no signing required
       - name: Build debug APK
