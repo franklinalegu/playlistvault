@@ -7,6 +7,7 @@ import type {
   AppSettings,
   DependencyName,
   DownloadJob,
+  FollowedChannel,
   HistoryEntry,
   PlaylistInfo,
   StartJobRequest,
@@ -15,6 +16,8 @@ import type {
 import { IPC } from '@shared/types';
 import type { SettingsService } from '@backend/settings/settingsService.js';
 import type { HistoryService } from '@backend/storage/historyService.js';
+import type { FollowService } from '@backend/storage/followService.js';
+import type { FollowChannelInput } from '@shared/follows';
 import type { DownloadManager } from '@backend/download/downloadManager.js';
 import { analyzePlaylist, type AnalyzeHandle } from '@backend/playlist/analyzer.js';
 import { checkBinaries } from '@backend/ffmpeg/binaries.js';
@@ -36,6 +39,7 @@ interface Deps {
   settings: SettingsService;
   history: HistoryService;
   downloads: DownloadManager;
+  follows: FollowService;
 }
 
 /** Wrap a handler so the renderer always receives a typed result, never a throw. */
@@ -56,7 +60,7 @@ function handle<T>(
 }
 
 export function registerIpcHandlers(deps: Deps): void {
-  const { getWindow, settings, history, downloads } = deps;
+  const { getWindow, settings, history, downloads, follows } = deps;
 
   let activeAnalysis: AnalyzeHandle | null = null;
 
@@ -229,6 +233,19 @@ export function registerIpcHandlers(deps: Deps): void {
   });
 
   handle<HistoryEntry[]>(IPC.historySearch, (query: string) => history.search(query));
+
+  // ---------- Followed channels ----------
+
+  handle<FollowedChannel[]>(IPC.followList, () => follows.list());
+  handle<FollowedChannel[]>(IPC.followAdd, (input: FollowChannelInput) => {
+    if (!input?.sourceUrl || !Array.isArray(input.videoIds)) throw new Error('Invalid follow request.');
+    return follows.add(input);
+  });
+  handle<FollowedChannel[]>(IPC.followRemove, (id: string) => follows.remove(id));
+  handle<FollowedChannel | null>(IPC.followRecordCheck, (id: string, freshIds: string[]) =>
+    follows.recordCheck(id, Array.isArray(freshIds) ? freshIds : [])
+  );
+  handle<FollowedChannel[]>(IPC.followDismissNew, (id: string) => follows.dismissNew(id));
 
   // ---------- Settings ----------
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FiAlertCircle, FiAtSign, FiCheckSquare, FiCopy, FiDownload, FiExternalLink, FiLink, FiSearch, FiSettings, FiSquare, FiUpload, FiX } from 'react-icons/fi';
+import { FiAlertCircle, FiAtSign, FiCheck, FiCheckSquare, FiClock, FiCopy, FiDownload, FiExternalLink, FiLink, FiRss, FiSearch, FiSettings, FiSquare, FiUpload, FiX } from 'react-icons/fi';
 import type { ChannelSection, DownloadOptions, PlaylistInfo } from '@shared/types';
 import {
   ALL_CHANNEL_SECTIONS,
@@ -23,6 +23,16 @@ import { InstallButton } from '@/pwa/InstallButton';
 import { GetDesktopApp } from '@/components/GetDesktopApp';
 import { isStandalonePwa, isWebBuild } from '@/web/detect';
 
+/** One-click section (+option) combos for the channel picker. */
+const CHANNEL_PRESETS: { label: string; sections: ChannelSection[]; audioOnly?: boolean }[] = [
+  { label: 'Entire channel', sections: [...ALL_CHANNEL_SECTIONS] },
+  { label: 'Full videos only', sections: ['uploads'] },
+  { label: 'Shorts only', sections: ['shorts'] },
+  { label: 'Courses only', sections: ['courses'] },
+  { label: 'Podcasts · audio', sections: ['podcasts'], audioOnly: true },
+  { label: 'Playlists only', sections: ['playlists'] },
+];
+
 export function Home(): JSX.Element {
   const { settings, update } = useSettings();
   const { success, error: toastError, toast } = useToast();
@@ -41,6 +51,23 @@ export function Home(): JSX.Element {
 
   const channelHandle = normalizeYouTubeHandle(url);
   const isChannelInput = looksLikeYouTubeChannelInput(url);
+
+  const [followedIds, setFollowedIds] = useState<Set<string>>(new Set());
+  const [followBusy, setFollowBusy] = useState(false);
+
+  // Which channels are already followed (for the Follow button state).
+  useEffect(() => {
+    let cancelled = false;
+    window.vault.follows
+      .list()
+      .then((res) => {
+        if (!cancelled && res.ok) setFollowedIds(new Set(res.data.map((f) => f.id)));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /** Toggle a pre-fetch channel section; at least one section must stay on. */
   const toggleChannelSection = useCallback((section: ChannelSection) => {
@@ -83,9 +110,18 @@ export function Home(): JSX.Element {
       const result = await analyze(trimmed, options.quality, sections);
       if (result) {
         setSelected(new Set(result.videos.filter((v) => v.isAvailable).map((v) => v.id)));
+        if (result.kind === 'channel') {
+          // Remember the normalized channel URL for the recent-channels row.
+          void update({
+            recentChannels: [
+              result.sourceUrl,
+              ...(settings.recentChannels ?? []).filter((u) => u !== result.sourceUrl),
+            ].slice(0, 6),
+          });
+        }
       }
     },
-    [analyze, options.quality, channelSections]
+    [analyze, options.quality, channelSections, settings.recentChannels, update]
   );
 
   // Clipboard monitoring: offer to load a copied playlist link.
@@ -180,6 +216,42 @@ export function Home(): JSX.Element {
       await runAnalysis(urls[0]);
     }
   }, [runAnalysis]);
+
+  /** Follow/unfollow the channel currently loaded (baseline = its current videos). */
+  const toggleFollow = useCallback(async () => {
+    if (!playlist || playlist.kind !== 'channel' || followBusy) return;
+    setFollowBusy(true);
+    try {
+      if (followedIds.has(playlist.sourceUrl)) {
+        const res = await window.vault.follows.remove(playlist.sourceUrl);
+        if (!res.ok) {
+          toastError('Could not unfollow', res.error);
+          return;
+        }
+        setFollowedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(playlist.sourceUrl);
+          return next;
+        });
+        success('Unfollowed', `${playlist.title} removed from Following.`);
+      } else {
+        const res = await window.vault.follows.add({
+          title: playlist.title,
+          sourceUrl: playlist.sourceUrl,
+          sections: resolveChannelSections(channelSections),
+          videoIds: playlist.videos.map((v) => v.id),
+        });
+        if (!res.ok) {
+          toastError('Could not follow channel', res.error);
+          return;
+        }
+        setFollowedIds((prev) => new Set(prev).add(playlist.sourceUrl));
+        success('Following', `New videos from ${playlist.title} will appear under Following.`);
+      }
+    } finally {
+      setFollowBusy(false);
+    }
+  }, [playlist, followBusy, followedIds, channelSections, toastError, success]);
 
   const startDownload = useCallback(async () => {
     if (!playlist || selected.size === 0 || starting) return;
@@ -350,11 +422,71 @@ export function Home(): JSX.Element {
               );
             })}
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-3">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Presets:</span>
+            {CHANNEL_PRESETS.map((preset) => {
+              const active =
+                preset.sections.length === channelSections.length &&
+                preset.sections.every((s) => channelSections.includes(s));
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setChannelSections([...preset.sections]);
+                    if (preset.audioOnly !== undefined) {
+                      setOptions((prev) => ({ ...prev, audioOnly: preset.audioOnly as boolean }));
+                    }
+                  }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                      : 'border-white/10 bg-white/[0.04] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
           <p className="mt-2 text-[11px] text-slate-500">
             Only the ticked sections are fetched — then pick the exact files below. Downloads save
             under <span className="text-slate-300">resources/&lt;Channel&gt;/&lt;Section&gt;/</span> with
             each file’s real extension.
           </p>
+        </div>
+      )}
+
+      {!playlist && (settings.recentChannels ?? []).length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-1.5" aria-label="Recent channels">
+          <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+            <FiClock className="h-3.5 w-3.5" /> Recent channels:
+          </span>
+          {(settings.recentChannels ?? []).map((channelUrl) => {
+            const handle = normalizeYouTubeHandle(channelUrl);
+            return (
+              <button
+                key={channelUrl}
+                type="button"
+                title={channelUrl}
+                onClick={() => {
+                  setUrl(channelUrl);
+                  void runAnalysis(channelUrl);
+                }}
+                className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-accent-400/40 hover:text-white"
+              >
+                {handle ? `@${handle}` : channelUrl}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            className="text-[11px] font-medium text-slate-500 transition hover:text-slate-300"
+            onClick={() => void update({ recentChannels: [] })}
+          >
+            Clear
+          </button>
         </div>
       )}
 
@@ -491,6 +623,32 @@ export function Home(): JSX.Element {
 
         {!loading && playlist && (
           <motion.div key="loaded" className="space-y-5">
+            {playlist.kind === 'channel' && (
+              <div className="glass flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                    <FiRss className="h-4 w-4 text-accent-300" />
+                    {followedIds.has(playlist.sourceUrl) ? 'Following this channel' : 'Follow this channel'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {followedIds.has(playlist.sourceUrl)
+                      ? 'New videos in your picked sections will appear under Following — archive only what’s new.'
+                      : `${playlist.videoCount.toLocaleString()} current videos become the baseline; only newer ones will be flagged.`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void toggleFollow()}
+                  disabled={followBusy}
+                  aria-pressed={followedIds.has(playlist.sourceUrl)}
+                  className={`${followedIds.has(playlist.sourceUrl) ? 'btn-ghost' : 'btn-primary'} shrink-0 px-4 text-xs`}
+                >
+                  {followedIds.has(playlist.sourceUrl) ? <FiCheck className="h-4 w-4" /> : <FiRss className="h-4 w-4" />}
+                  {followBusy ? 'Saving…' : followedIds.has(playlist.sourceUrl) ? 'Following' : 'Follow channel'}
+                </button>
+              </div>
+            )}
+
             <PlaylistPanel
               playlist={playlist as PlaylistInfo}
               selected={selected}

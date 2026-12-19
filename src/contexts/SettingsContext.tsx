@@ -33,6 +33,7 @@ const FALLBACK: AppSettings = {
   confirmBeforeQuit: true,
   keepHistoryDays: 365,
   recentDestinations: [],
+  recentChannels: [],
   legalAcknowledged: false,
   browserCookieSource: 'none',
   cookiesFile: undefined,

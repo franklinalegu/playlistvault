@@ -9,6 +9,7 @@ import type {
   ApiResult,
   AppSettings,
   DownloadJob,
+  FollowedChannel,
   HistoryEntry,
   JobProgressSnapshot,
 } from '@shared/types';
@@ -18,6 +19,7 @@ export const LS_SETTINGS = 'pv.web.settings.v1';
 export const LS_HISTORY = 'pv.web.history.v1';
 export const LS_JOBS = 'pv.web.jobs.v1';
 export const LS_SAVES = 'pv.web.saves.v1';
+export const LS_FOLLOWS = 'pv.web.follows.v1';
 
 export function ok<T>(data: T): ApiResult<T> {
   return { ok: true, data };
@@ -59,6 +61,7 @@ export const WEB_DEFAULT_SETTINGS: AppSettings = {
   confirmBeforeQuit: false,
   keepHistoryDays: 365,
   recentDestinations: ['Browser downloads'],
+  recentChannels: [],
   legalAcknowledged: false,
   browserCookieSource: 'none',
   cookiesFile: undefined,
@@ -139,6 +142,13 @@ export function saveHistory(entries: HistoryEntry[]): void {
 export function appendHistory(entry: HistoryEntry): void {
   const next = [entry, ...loadHistory()].slice(0, 500);
   saveHistory(next);
+}
+
+export function loadFollows(): FollowedChannel[] {
+  return readJson<FollowedChannel[]>(LS_FOLLOWS, []);
+}
+export function saveFollows(follows: FollowedChannel[]): void {
+  writeJson(LS_FOLLOWS, follows);
 }
 
 /** Filenames the web app saved (anchor downloads + library-dir writes). */

@@ -27,6 +27,7 @@ export function createDefaultSettings(downloadsDir: string, firstRunComplete = t
     confirmBeforeQuit: true,
     keepHistoryDays: 365,
     recentDestinations: [],
+    recentChannels: [],
     legalAcknowledged: false,
     browserCookieSource: 'none',
     cookiesFile: undefined,
@@ -72,6 +73,7 @@ export class SettingsService {
     const needsOptions =
       Object.keys(mergedOptions).length !== Object.keys(current.defaultOptions ?? {}).length;
     const needsRecents = !Array.isArray(current.recentDestinations);
+    const needsRecentChannels = !Array.isArray(current.recentChannels);
     const needsCookieSource = !['none', 'chrome', 'edge', 'firefox'].includes(current.browserCookieSource);
     const needsCookiesFile = current.cookiesFile === undefined;
     const needsProxy = !current.proxy;
@@ -80,7 +82,7 @@ export class SettingsService {
     const needsAutoUpdateYtDlp = current.autoUpdateYtDlp === undefined;
     const needsBackground = (current as unknown as { background?: unknown }).background === undefined;
 
-    if (!needsOptions && !needsRecents && !needsCookieSource && !needsCookiesFile && !needsProxy && !needsPostAction && !needsKeyboardShortcuts && !needsAutoUpdateYtDlp && !needsBackground) return;
+    if (!needsOptions && !needsRecents && !needsRecentChannels && !needsCookieSource && !needsCookiesFile && !needsProxy && !needsPostAction && !needsKeyboardShortcuts && !needsAutoUpdateYtDlp && !needsBackground) return;
 
     await this.store.write({
       ...defaults,
@@ -89,6 +91,7 @@ export class SettingsService {
       recentDestinations: Array.isArray(current.recentDestinations)
         ? current.recentDestinations
         : [],
+      recentChannels: Array.isArray(current.recentChannels) ? current.recentChannels : [],
       browserCookieSource: needsCookieSource ? defaults.browserCookieSource : current.browserCookieSource,
       cookiesFile: needsCookiesFile ? defaults.cookiesFile : current.cookiesFile,
       proxy: needsProxy ? defaults.proxy : current.proxy,
@@ -134,6 +137,15 @@ export class SettingsService {
     // Keep the recent-folder list clean, unique and bounded.
     next.recentDestinations = Array.from(
       new Set((next.recentDestinations ?? []).filter((d) => typeof d === 'string' && isSafeDestination(d)))
+    ).slice(0, 6);
+    // Same treatment for recent channel URLs (bounded length — they are
+    // rebuilt/normalized by the parser before ever reaching yt-dlp).
+    next.recentChannels = Array.from(
+      new Set(
+        (next.recentChannels ?? []).filter(
+          (u) => typeof u === 'string' && u.length >= 3 && u.length <= 300 && !/\s/.test(u)
+        )
+      )
     ).slice(0, 6);
     if (!/^#[0-9a-fA-F]{6}$/.test(next.accentColor)) {
       next.accentColor = previous.accentColor;

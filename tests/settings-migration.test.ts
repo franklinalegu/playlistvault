@@ -74,6 +74,30 @@ describe('settings migration from v1', () => {
     expect(new Set(r).size).toBe(r.length);
   });
 
+  it('backfills recentChannels when absent and caps/de-duplicates updates', async () => {
+    writeV1();
+    const svc = new SettingsService(dir, '/downloads');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(svc.get().recentChannels).toEqual([]);
+
+    await svc.update({
+      recentChannels: [
+        'https://www.youtube.com/@One',
+        'https://www.youtube.com/@One',
+        'https://www.youtube.com/@Two',
+        'https://www.youtube.com/@Three',
+        'https://www.youtube.com/@Four',
+        'https://www.youtube.com/@Five',
+        'https://www.youtube.com/@Six',
+        'https://www.youtube.com/@Seven',
+      ],
+    });
+    const recents = svc.get().recentChannels;
+    expect(recents.length).toBeLessThanOrEqual(6);
+    expect(new Set(recents).size).toBe(recents.length);
+    expect(recents[0]).toBe('https://www.youtube.com/@One');
+  });
+
   it('starts clean with no existing file', () => {
     const svc = new SettingsService(dir, '/downloads');
     expect(svc.get().defaultOptions.writeResourceManifest).toBe(true);

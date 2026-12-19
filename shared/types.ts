@@ -293,6 +293,8 @@ export interface AppSettings {
   keepHistoryDays: number;
   /** Most-recently used download folders, newest first. */
   recentDestinations: string[];
+  /** Most-recently analyzed channel URLs (@handles normalized), newest first. */
+  recentChannels: string[];
   ytDlpPath?: string;
   ffmpegPath?: string;
   legalAcknowledged: boolean;
@@ -373,6 +375,27 @@ export interface AnalyzeRequest {
   channelSections?: ChannelSection[];
 }
 
+/**
+ * A followed YouTube channel. `knownIds` is every video ID seen so far
+ * (newest first, capped in shared/follows.ts); `newIds` are IDs discovered
+ * at the last check that have not been archived or dismissed yet.
+ */
+export interface FollowedChannel {
+  /** Normalized channel URL — the unique key (handles rebuild to this form). */
+  id: string;
+  title: string;
+  sourceUrl: string;
+  /** Bare @handle when the source URL carries one (e.g. "NationCre8tive"). */
+  handle?: string;
+  /** Sections swept on each check (the ones picked when following). */
+  sections: ChannelSection[];
+  knownIds: string[];
+  newIds: string[];
+  lastCheckedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface StartJobRequest {
   playlist: PlaylistInfo;
   selectedVideoIds: string[];
@@ -431,6 +454,12 @@ export const IPC = {
 
   batchImportUrls: 'batch:import-urls',
   batchParseFile: 'batch:parse-file',
+
+  followList: 'follow:list',
+  followAdd: 'follow:add',
+  followRemove: 'follow:remove',
+  followRecordCheck: 'follow:record-check',
+  followDismissNew: 'follow:dismiss-new',
 
   shutdownSchedule: 'shutdown:schedule',
   shutdownCancel: 'shutdown:cancel',

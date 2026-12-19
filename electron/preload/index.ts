@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IPC } from '@shared/types';
+import type { FollowChannelInput } from '@shared/follows';
 import type {
   AnalyzeRequest,
   ApiResult,
@@ -10,6 +11,7 @@ import type {
   DependencyName,
   DependencyProgress,
   DownloadJob,
+  FollowedChannel,
   HistoryEntry,
   JobProgressSnapshot,
   LocalVideo,
@@ -68,6 +70,18 @@ const api = {
     exportJson: (): Promise<ApiResult<string | null>> => ipcRenderer.invoke(IPC.historyExportJson),
     search: (query: string): Promise<ApiResult<HistoryEntry[]>> =>
       ipcRenderer.invoke(IPC.historySearch, query)
+  },
+
+  follows: {
+    list: (): Promise<ApiResult<FollowedChannel[]>> => ipcRenderer.invoke(IPC.followList),
+    add: (input: FollowChannelInput): Promise<ApiResult<FollowedChannel[]>> =>
+      ipcRenderer.invoke(IPC.followAdd, input),
+    remove: (id: string): Promise<ApiResult<FollowedChannel[]>> =>
+      ipcRenderer.invoke(IPC.followRemove, id),
+    recordCheck: (id: string, freshIds: string[]): Promise<ApiResult<FollowedChannel | null>> =>
+      ipcRenderer.invoke(IPC.followRecordCheck, id, freshIds),
+    dismissNew: (id: string): Promise<ApiResult<FollowedChannel[]>> =>
+      ipcRenderer.invoke(IPC.followDismissNew, id)
   },
 
   settings: {

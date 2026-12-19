@@ -50,6 +50,13 @@ if (Capacitor.isNativePlatform() && !(window as unknown as { vault?: unknown }).
       exportJson: async () => ({ ok: true as const, data: null }),
       search: async () => ({ ok: true as const, data: [] })
     },
+    follows: {
+      list: async () => ({ ok: true as const, data: [] }),
+      add: async () => ({ ok: true as const, data: [] }),
+      remove: async () => ({ ok: true as const, data: [] }),
+      recordCheck: async () => ({ ok: true as const, data: null }),
+      dismissNew: async () => ({ ok: true as const, data: [] })
+    },
     settings: {
       get: async () => ({ ok: true as const, data: null }),
       update: async () => ({ ok: true as const, data: null }),

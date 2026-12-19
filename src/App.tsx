@@ -15,6 +15,7 @@ import { Home } from '@/pages/Home';
 import { Downloads } from '@/pages/Downloads';
 import { Player } from '@/pages/Player';
 import { History } from '@/pages/History';
+import { Following } from '@/pages/Following';
 import { Settings } from '@/pages/Settings';
 import { About } from '@/pages/About';
 
@@ -41,6 +42,7 @@ export default function App(): JSX.Element {
                       <Routes>
                         <Route path="/" element={<Home />} />
                         <Route path="/downloads" element={<Downloads />} />
+                        <Route path="/following" element={<Following />} />
                         <Route path="/player" element={<Player />} />
                         <Route path="/history" element={<History />} />
                         <Route path="/settings" element={<Settings />} />

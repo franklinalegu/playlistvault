@@ -1,6 +1,7 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiClock, FiDownload, FiHome, FiInfo, FiPlayCircle, FiSettings, FiX, FiZap } from 'react-icons/fi';
+import { FiClock, FiDownload, FiHome, FiInfo, FiPlayCircle, FiRss, FiSettings, FiX, FiZap } from 'react-icons/fi';
 import { useQueue } from '@/contexts/QueueContext';
 import { formatSpeed } from '@shared/format';
 import { InstallButton } from '@/pwa/InstallButton';
@@ -9,6 +10,7 @@ import { isStandalonePwa, isWebBuild } from '@/web/detect';
 const LINKS = [
   { to: '/', label: 'Home', icon: FiHome, end: true, desc: 'Analyze' },
   { to: '/downloads', label: 'Queue', icon: FiDownload, end: false, desc: 'Active jobs' },
+  { to: '/following', label: 'Following', icon: FiRss, end: false, desc: 'New uploads' },
   { to: '/player', label: 'Player', icon: FiPlayCircle, end: false, desc: 'Watch offline' },
   { to: '/history', label: 'Library', icon: FiClock, end: false, desc: 'Past saves' },
   { to: '/settings', label: 'Settings', icon: FiSettings, end: false, desc: 'Preferences' },
@@ -55,6 +57,23 @@ export function Sidebar({
 
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
   const { jobs } = useQueue();
+  const location = useLocation();
+  const [newCount, setNewCount] = useState(0);
+
+  // Refresh the Following badge whenever navigation changes (following /
+  // unfollowing / archiving happens on other pages, then routing brings us back).
+  useEffect(() => {
+    let cancelled = false;
+    window.vault.follows
+      .list()
+      .then((res) => {
+        if (!cancelled && res.ok) setNewCount(res.data.reduce((sum, f) => sum + f.newIds.length, 0));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname]);
 
   const activeJobs = jobs.filter(
     (j) => j.status === 'downloading' || j.status === 'queued' || j.status === 'converting'
@@ -124,6 +143,14 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }): JSX.Element {
                 {label === 'Queue' && activeJobs > 0 && (
                   <span className="rounded-full bg-gradient-to-r from-accent-500 to-cyan-400 px-2 py-0.5 text-[11px] font-black text-white shadow">
                     {activeJobs}
+                  </span>
+                )}
+                {label === 'Following' && newCount > 0 && (
+                  <span
+                    className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-black text-white shadow"
+                    aria-label={`${newCount} new videos from followed channels`}
+                  >
+                    {newCount > 99 ? '99+' : newCount}
                   </span>
                 )}
               </>

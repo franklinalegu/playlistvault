@@ -35,6 +35,7 @@ import {
   LS_SETTINGS,  WEB_DEFAULT_SETTINGS, analyzeUrl,
   emitProgress,
   fail,
+  loadFollows,
   loadHistory,
   loadJobs,
   loadSaves,
@@ -43,6 +44,7 @@ import {
   extensionFromResponse,
   recordSave,
   safeFileStem,
+  saveFollows,
   saveHistory,
   saveJobs,
   subscribeJobDone,
@@ -53,6 +55,13 @@ import {
   type ProgressCb,
 } from './store';
 import { channelGroupFolder, sanitizeFolderSegment } from '@shared/channelSections';
+import {
+  dismissFollowNewById,
+  recordFollowCheck,
+  removeFollow,
+  upsertFollow,
+  type FollowChannelInput,
+} from '@shared/follows';
 import { abortWebJob, pumpWebQueue } from './engine';
 import { listLibraryFiles, pickLibraryDir, readLibraryFile, supportsLibraryFolder } from './fsLibrary';
 import { toDisplayTitle } from '@shared/format';
@@ -302,6 +311,31 @@ export function installWebVault(): void {
       search: async (query: string) => {
         const q = query.toLowerCase();
         return ok(loadHistory().filter((h) => `${h.playlistTitle} ${h.creator}`.toLowerCase().includes(q)));
+      },
+    },
+
+    follows: {
+      list: async () => ok(loadFollows()),
+      add: async (input: FollowChannelInput) => {
+        if (!input?.sourceUrl || !Array.isArray(input.videoIds)) return fail('Invalid follow request.');
+        const next = upsertFollow(loadFollows(), input);
+        saveFollows(next);
+        return ok(next);
+      },
+      remove: async (id: string) => {
+        const next = removeFollow(loadFollows(), id);
+        saveFollows(next);
+        return ok(next);
+      },
+      recordCheck: async (id: string, freshIds: string[]) => {
+        const next = recordFollowCheck(loadFollows(), id, Array.isArray(freshIds) ? freshIds : []);
+        saveFollows(next);
+        return ok(next.find((f) => f.id === id) ?? null);
+      },
+      dismissNew: async (id: string) => {
+        const next = dismissFollowNewById(loadFollows(), id);
+        saveFollows(next);
+        return ok(next);
       },
     },
 

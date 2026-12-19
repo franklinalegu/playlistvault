@@ -5,6 +5,7 @@ import { setUserDataDir } from '@backend/ffmpeg/binaries.js';
 import { initLogger, log } from '@backend/util/logger.js';
 import { SettingsService } from '@backend/settings/settingsService.js';
 import { HistoryService } from '@backend/storage/historyService.js';
+import { FollowService } from '@backend/storage/followService.js';
 import { DownloadManager } from '@backend/download/downloadManager.js';
 import { registerIpcHandlers } from './ipc.js';
 import { setupAutoUpdater } from './updater.js';
@@ -120,6 +121,7 @@ app.whenReady().then(() => {
 
   const settings = new SettingsService(userData, downloadsDir);
   const history = new HistoryService(userData);
+  const follows = new FollowService(userData);
   downloadManager = new DownloadManager(path.join(userData, 'queue.json'));
   downloadManager.load();
   downloadManager.setMaxConcurrentJobs(settings.get().maxConcurrentJobs);
@@ -141,7 +143,8 @@ app.whenReady().then(() => {
     getWindow: () => mainWindow,
     settings,
     history,
-    downloads: downloadManager
+    downloads: downloadManager,
+    follows
   });
 
   setupAutoUpdater(() => mainWindow, settings);
