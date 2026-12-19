@@ -187,8 +187,9 @@ export function apiBase(): string {
 }
 
 /** Server streaming endpoint for one video file. */
-export function videoFileUrl(videoUrl: string, quality: string, audioOnly: boolean): string {
+export function videoFileUrl(videoUrl: string, quality: string, audioOnly: boolean, convertToEnglish = false): string {
   const q = new URLSearchParams({ url: videoUrl, quality, audioOnly: audioOnly ? '1' : '0' });
+  if (convertToEnglish) q.set('englishDub', '1');
   return `${apiBase()}/api/video?${q.toString()}`;
 }
 

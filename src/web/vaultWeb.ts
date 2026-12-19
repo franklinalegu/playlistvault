@@ -477,9 +477,9 @@ export function installWebVault(): void {
 }
 
 /** Trigger a browser save for one video via the server streaming endpoint. */
-export async function webDownloadItem(videoUrl: string, title: string, quality: string, audioOnly: boolean): Promise<void> {
+export async function webDownloadItem(videoUrl: string, title: string, quality: string, audioOnly: boolean, convertToEnglish = false): Promise<void> {
   const filename = await downloadViaBrowser(
-    videoFileUrl(videoUrl, quality, audioOnly),
+    videoFileUrl(videoUrl, quality, audioOnly, convertToEnglish),
     safeFileStem(title),
     audioOnly ? 'mp3' : 'mp4'
   );

@@ -37,8 +37,21 @@ export interface VideoLinks {
   channelUrl?: string;
   descriptionLinks: DescriptionLink[];
   chapters: VideoChapter[];
+  /** Language tag of the downloaded audio track (e.g. `en-US`), when known. */
+  audioLanguage?: string;
+  /** True when the downloaded audio track is English (original or dubbed). */
+  englishAudio?: boolean;
   /** Populated when the info JSON was missing or unreadable. */
   note?: string;
+}
+
+/**
+ * Decide whether a downloaded format's audio is English from the info JSON's
+ * language tag / format note (e.g. `en-US`, "American English - dubbed-auto").
+ */
+export function detectEnglishAudio(language?: string, formatNote?: string): boolean {
+  if (language && /^en\b/i.test(language.trim())) return true;
+  return /english/i.test(formatNote ?? '');
 }
 
 /** Matches bare and parenthesised URLs without swallowing trailing punctuation. */
@@ -136,6 +149,8 @@ interface RawInfo {
   uploader_url?: string;
   channel_url?: string;
   chapters?: unknown;
+  language?: string;
+  format_note?: string;
   _filename?: string;
   filename?: string;
 }
@@ -222,7 +237,9 @@ export async function readVideoLinks(params: {
     channelName: info.channel ?? info.uploader,
     channelUrl: info.channel_url ?? info.uploader_url,
     descriptionLinks: extractDescriptionLinks(info.description ?? ''),
-    chapters: extractChapters(info.chapters, id)
+    chapters: extractChapters(info.chapters, id),
+    audioLanguage: info.language?.trim() || undefined,
+    englishAudio: detectEnglishAudio(info.language, info.format_note)
   };
 }
 

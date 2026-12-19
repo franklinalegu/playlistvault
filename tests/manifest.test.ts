@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  detectEnglishAudio,
   extractChapters,
   extractDescriptionLinks
 } from '../backend/manifest/linkExtractor';
@@ -90,6 +91,20 @@ describe('extractDescriptionLinks', () => {
   });
 });
 
+describe('detectEnglishAudio', () => {
+  it('recognises English language tags', () => {
+    expect(detectEnglishAudio('en-US')).toBe(true);
+    expect(detectEnglishAudio('en')).toBe(true);
+    expect(detectEnglishAudio('EN-gb')).toBe(true);
+  });
+
+  it('falls back to the format note when no tag is present', () => {
+    expect(detectEnglishAudio(undefined, 'American English - dubbed-auto')).toBe(true);
+    expect(detectEnglishAudio('de-DE', 'German (DE), medium')).toBe(false);
+    expect(detectEnglishAudio(undefined, undefined)).toBe(false);
+  });
+});
+
 describe('extractChapters', () => {
   it('builds timestamped jump links', () => {
     const ch = extractChapters(
@@ -176,6 +191,19 @@ describe('buildManifestHtml', () => {
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html.trimEnd().endsWith('</html>')).toBe(true);
   });
+
+  it('marks converted jobs and English-audio videos', () => {
+    const html = buildManifestHtml(
+      { ...META, convertToEnglish: true },
+      [video({ englishAudio: true, audioLanguage: 'en-US' })]
+    );
+    expect(html).toContain('English audio');
+    expect(html).toContain('audio conversion');
+    // Unconverted jobs stay clean.
+    const plain = buildManifestHtml(META, [video()]);
+    expect(plain).not.toContain('English audio');
+    expect(plain).not.toContain('audio conversion');
+  });
 });
 
 describe('buildManifestJson', () => {
@@ -183,5 +211,14 @@ describe('buildManifestJson', () => {
     const parsed = JSON.parse(buildManifestJson(META, [video()]));
     expect(parsed.playlist.playlistTitle).toBe('Test Playlist');
     expect(parsed.videos[0].fileName).toBe('01 - Sample Video.mp4');
+  });
+
+  it('carries the English-audio conversion markers', () => {
+    const parsed = JSON.parse(
+      buildManifestJson({ ...META, convertToEnglish: true }, [video({ englishAudio: true, audioLanguage: 'en-US' })])
+    );
+    expect(parsed.playlist.convertToEnglish).toBe(true);
+    expect(parsed.videos[0].englishAudio).toBe(true);
+    expect(parsed.videos[0].audioLanguage).toBe('en-US');
   });
 });

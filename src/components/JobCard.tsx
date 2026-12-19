@@ -7,6 +7,7 @@ import {
   FiExternalLink,
   FiFileText,
   FiFolder,
+  FiGlobe,
   FiPause,
   FiPlay,
   FiRefreshCw,
@@ -126,6 +127,17 @@ export function JobCard({
             </div>
           </div>
 
+          {job.options.convertToEnglish && !isFinished && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] leading-relaxed text-sky-100">
+              <FiGlobe className="mt-0.5 shrink-0 text-sky-300" />
+              <p>
+                <strong className="font-semibold">Converting to English…</strong> This job downloads the English
+                (incl. auto-dubbed) audio track where one exists, and generates its resource links in English
+                where YouTube provides localized metadata.
+              </p>
+            </div>
+          )}
+
           {bulkError && (
             <div className={`mt-3 rounded-xl border px-3 py-2.5 ${isBulkSystemic ? 'border-amber-500/30 bg-amber-500/10' : 'border-rose-500/20 bg-rose-500/10'}`}>
               <div className="flex items-start gap-2">
@@ -216,7 +228,14 @@ export function JobCard({
                     {item.index}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs text-slate-300">{toDisplayTitle(item.title)}</p>
+                    <p className="flex items-center gap-1.5 text-xs text-slate-300">
+                      <span className="truncate">{toDisplayTitle(item.title)}</span>
+                      {item.convertedToEnglish && (
+                        <span className="shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-px text-[9px] font-semibold text-emerald-300">
+                          English audio
+                        </span>
+                      )}
+                    </p>
                     {item.error ? (
                       <p className="truncate text-[11px] text-rose-400/80" title={item.error}>
                         {item.error}
@@ -237,7 +256,7 @@ export function JobCard({
                     <button
                       title="Save to this device (web download)"
                       aria-label={`Save ${toDisplayTitle(item.title)} to this device`}
-                      onClick={() => void webDownloadItem(item.sourceUrl!, item.title, job.options.quality, job.options.audioOnly)}
+                      onClick={() => void webDownloadItem(item.sourceUrl!, item.title, job.options.quality, job.options.audioOnly, job.options.convertToEnglish === true)}
                       className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
                     >
                       <FiDownload className="h-3.5 w-3.5" />

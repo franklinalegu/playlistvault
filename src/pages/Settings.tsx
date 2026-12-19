@@ -352,6 +352,14 @@ export function Settings(): JSX.Element {
               }
             />
             <Toggle
+              label="Convert downloads to English audio by default"
+              description="Prefer YouTube's English (incl. auto-dubbed) audio track during download, with English resource links where available."
+              checked={settings.defaultOptions.convertToEnglish === true}
+              onChange={(convertToEnglish) =>
+                void update({ defaultOptions: { ...settings.defaultOptions, convertToEnglish } })
+              }
+            />
+            <Toggle
               label="Clipboard monitoring"
               description="Offer to analyze YouTube playlist links you copy anywhere in Windows."
               checked={settings.clipboardMonitoring}

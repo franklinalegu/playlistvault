@@ -132,6 +132,13 @@ export interface DownloadOptions {
   skipDuplicates: boolean;
   /** Write a clickable HTML manifest of every source link for the playlist. */
   writeResourceManifest: boolean;
+  /**
+   * Convert to English during download: prefer YouTube's English audio track
+   * (original or auto-dubbed) when one exists, and fetch localized English
+   * metadata so the resource-links manifest is generated in English where
+   * YouTube provides it. Videos without an English track keep their audio.
+   */
+  convertToEnglish?: boolean;
   createPlaylistFolder: boolean;
   concurrency: number;
   rateLimitKbps?: number;
@@ -161,6 +168,8 @@ export interface DownloadItem {
   completedAt?: string;
   /** Web build: source page URL so the browser can save via /api/video. */
   sourceUrl?: string;
+  /** True once the saved file's audio track was detected as English. */
+  convertedToEnglish?: boolean;
   /** Library subfolder (e.g. playlist name) so web/PWA mirrors desktop layout. */
   subfolder?: string;
   /**
@@ -483,6 +492,7 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
   numberFiles: true,
   skipDuplicates: true,
   writeResourceManifest: true,
+  convertToEnglish: false,
   createPlaylistFolder: true,
   concurrency: 2,
   outputTemplate: { preset: 'default' },

@@ -161,7 +161,7 @@ async function downloadItem(job: DownloadJob, item: DownloadItem, signal: AbortS
     // server: hand the http(s) file URL to the native DownloadListener
     // (MainActivity → Android DownloadManager) instead of fetch+blob.
     if (isCapacitorNative()) {
-      const url = videoFileUrl(source, job.options.quality, job.options.audioOnly);
+      const url = videoFileUrl(source, job.options.quality, job.options.audioOnly, job.options.convertToEnglish === true);
       const a = document.createElement('a');
       a.href = url;
       a.download = safeFilename(item.title, job.options.audioOnly);
@@ -188,7 +188,7 @@ async function downloadItem(job: DownloadJob, item: DownloadItem, signal: AbortS
       }));
       return;
     }
-    const res = await fetch(videoFileUrl(source, job.options.quality, job.options.audioOnly), { signal });
+    const res = await fetch(videoFileUrl(source, job.options.quality, job.options.audioOnly, job.options.convertToEnglish === true), { signal });
     if (!res.ok) throw new Error(`Download failed (HTTP ${res.status}).`);
     const contentType = res.headers.get('content-type') ?? '';
     if (contentType.includes('text/html')) {

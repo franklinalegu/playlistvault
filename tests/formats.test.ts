@@ -13,6 +13,19 @@ describe('buildFormatSelector', () => {
     expect(buildFormatSelector({ ...base, audioOnly: true })).toBe('bestaudio/best');
   });
 
+  it('prefers English audio branches when converting to English', () => {
+    expect(buildFormatSelector({ ...base, audioOnly: true, convertToEnglish: true })).toBe(
+      'ba[language^=en]/bestaudio/best'
+    );
+    const sel = buildFormatSelector({ ...base, quality: '1080p', convertToEnglish: true });
+    expect(sel.startsWith('bv*[height<=1080][ext=mp4]+ba[language^=en][ext=m4a]')).toBe(true);
+    // Original-language branches remain as fallbacks.
+    expect(sel).toContain('bv*+ba/b');
+    expect(buildFormatSelector({ ...base, quality: 'best', convertToEnglish: true })).toBe(
+      'bv*+ba[language^=en]/bv*+ba/b'
+    );
+  });
+
   it('always has a fallback branch', () => {
     expect(buildFormatSelector({ ...base, quality: '1080p' })).toContain('bv*+ba/b');
   });
@@ -60,6 +73,16 @@ describe('buildDownloadArgs', () => {
   it('puts the URL last', () => {
     const a = args();
     expect(a[a.length - 1]).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
+  it('requests the English localization when converting to English', () => {
+    const a = args({ convertToEnglish: true });
+    expect(a).toContain('--extractor-args');
+    expect(a[a.indexOf('--extractor-args') + 1]).toBe('youtube:lang=en');
+    expect(a[a.indexOf('--format') + 1]).toContain('[language^=en]');
+    // Off by default: no localization request, plain selectors.
+    expect(args()).not.toContain('--extractor-args');
+    expect(args({ convertToEnglish: false })).not.toContain('--extractor-args');
   });
 
   it('adds YouTube JavaScript challenge solving arguments', () => {

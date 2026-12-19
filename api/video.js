@@ -9,6 +9,8 @@
  *   url       required, YouTube/Udemy http(s) only
  *   quality   360p|480p|720p|1080p|1440p|2160p|best (default 1080p)
  *   audioOnly 1|0 (default 0) — extracts MP3 when 1
+ *   englishDub 1|0 (default 0) — prefer YouTube's English (incl. auto-dubbed)
+ *             audio track and English-localized metadata when available
  *
  * Notes:
  *  - yt-dlp downloads to a temp file and only then streams it. Piping
@@ -56,17 +58,27 @@ function validSource(raw) {
   }
 }
 
-function formatSelector(quality, audioOnly) {
-  if (audioOnly) return 'bestaudio/best';
-  if (quality === 'best') return 'bv*+ba/b';
+function formatSelector(quality, audioOnly, englishDub = false) {
+  if (audioOnly) return englishDub ? 'ba[language^=en]/bestaudio/best' : 'bestaudio/best';
+  if (quality === 'best') return englishDub ? 'bv*+ba[language^=en]/bv*+ba/b' : 'bv*+ba/b';
   const height = { '2160p': 2160, '1440p': 1440, '1080p': 1080, '720p': 720, '480p': 480, '360p': 360 }[quality] ?? 1080;
   // Prefer H.264/AAC streams: the browser saves the result as .mp4.
-  return [
+  // With englishDub, English-audio branches go first (desktop parity); the
+  // original-language branches remain as fallbacks for videos with no
+  // English track.
+  const branches = [
     `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]`,
     `bv*[height<=${height}]+ba`,
     `b[height<=${height}]`,
     'bv*+ba/b',
-  ].join('/');
+  ];
+  if (englishDub) {
+    branches.unshift(
+      `bv*[height<=${height}][ext=mp4]+ba[language^=en][ext=m4a]`,
+      `bv*[height<=${height}]+ba[language^=en]`,
+    );
+  }
+  return branches.join('/');
 }
 
 /** MIME + extension we promise the client for this request. */
@@ -133,6 +145,7 @@ export default async function handler(req, res) {
   const url = req.query?.url;
   const quality = req.query?.quality ?? '1080p';
   const audioOnly = req.query?.audioOnly === '1' || req.query?.audioOnly === 'true';
+  const englishDub = req.query?.englishDub === '1' || req.query?.englishDub === 'true';
 
   if (!url || typeof url !== 'string' || !validSource(url)) {
     return res.status(400).json({ ok: false, error: 'Only YouTube and Udemy links are supported.' });
@@ -143,9 +156,10 @@ export default async function handler(req, res) {
   const baseArgs = [
     '--no-playlist', '--ignore-config', '--no-warnings', '--no-colors',
     '--socket-timeout', '20', '--retries', '3',
-    '--format', formatSelector(quality, audioOnly),
+    '--format', formatSelector(quality, audioOnly, englishDub),
     '--output', outputTemplate,
   ];
+  if (englishDub) baseArgs.push('--extractor-args', 'youtube:lang=en');
   if (audioOnly) baseArgs.push('--extract-audio', '--audio-format', 'mp3', '--audio-quality', '0');
   else baseArgs.push('--merge-output-format', 'mp4');
   baseArgs.push(url);

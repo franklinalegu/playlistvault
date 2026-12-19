@@ -19,6 +19,8 @@ export interface ManifestMeta {
   quality: string;
   container: string;
   audioOnly: boolean;
+  /** English conversion was requested for this job (see DownloadOptions). */
+  convertToEnglish?: boolean;
 }
 
 /** HTML-escape. Every value below is untrusted (titles, descriptions, URLs). */
@@ -107,7 +109,7 @@ function renderRow(v: VideoLinks, index: number): string {
   <div class="num">${String(index).padStart(2, '0')}</div>
   <div class="thumb">${thumb ? `<img src="${thumb}" alt="" loading="lazy">` : '<div class="ph"></div>'}</div>
   <div class="body">
-    <h2>${esc(v.title)}</h2>
+    <h2>${esc(v.title)}${v.englishAudio ? ' <span class="dub">English audio</span>' : ''}</h2>
     <p class="meta">${meta}${v.channelName ? ` · ${esc(v.channelName)}` : ''}</p>
 
     <div class="file">
@@ -191,6 +193,9 @@ export function buildManifestHtml(meta: ManifestMeta, videos: VideoLinks[]): str
   .ts { font-variant-numeric:tabular-nums; color:var(--dim); margin-right:6px; }
   .none,.note { color:var(--dim); font-size:12.5px; margin:8px 0 0; }
   .note { color:#E0B080; }
+  .dub { display:inline-block; vertical-align:middle; font-size:11px; font-weight:600; color:#6EE7B7;
+         background:rgba(52,211,153,.14); border:1px solid rgba(52,211,153,.35);
+         border-radius:999px; padding:1px 8px; margin-left:6px; }
   footer { margin-top:36px; color:#6C7793; font-size:12px; text-align:center; line-height:1.8; }
   mark { background:rgba(79,70,229,.45); color:#fff; border-radius:3px; }
   @media (max-width:720px){ .row{grid-template-columns:32px 1fr;} .thumb{display:none;} }
@@ -209,6 +214,7 @@ export function buildManifestHtml(meta: ManifestMeta, videos: VideoLinks[]): str
       <div class="stat"><b>${totalLinks}</b>links found</div>
       <div class="stat"><b>${esc(meta.audioOnly ? 'Audio' : meta.quality)}</b>${esc(meta.audioOnly ? 'extracted' : 'quality')}</div>
       <div class="stat"><b>${esc(meta.container.toUpperCase())}</b>format</div>
+      ${meta.convertToEnglish ? '<div class="stat"><b>English</b>audio conversion</div>' : ''}
     </div>
   </header>
 
@@ -306,12 +312,13 @@ export function buildPerVideoHtml(
   body{margin:0;padding:40px 20px;background:#0C0F1A;color:#E6EAF5;font:15px/1.6 Inter,"Segoe UI",system-ui,sans-serif}
   .wrap{max-width:760px;margin:0 auto} a{color:#A5B4FC} .raw{display:block;color:#6C7793;font-size:11.5px;word-break:break-all}
   .pill{font-size:12.5px;text-decoration:none;color:#E6EAF5;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:5px 12px;margin-right:8px}
+  .dub{font-size:11px;font-weight:600;color:#6EE7B7;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.35);border-radius:999px;padding:1px 8px;vertical-align:middle}
   img{max-width:100%;border-radius:10px;border:1px solid rgba(255,255,255,.1)}
 </style>
 </head>
 <body><div class="wrap">
 <p><a href="_Resource%20Links.html">← Back to ${esc(opts.playlistTitle)}</a></p>
-<h1>${esc(video.title)}</h1>
+<h1>${esc(video.title)}${video.englishAudio ? ' <span class="dub">English audio</span>' : ''}</h1>
 ${thumb ? `<p><img src="${thumb}" alt=""></p>` : ''}
 ${file ? `<p>File: ${esc(video.fileName ?? '')}</p>` : ''}
 <p>${watch ? `<a class="pill" href="${watch}" target="_blank" rel="noreferrer noopener">Watch source</a>` : ''}${channel ? `<a class="pill" href="${channel}" target="_blank" rel="noreferrer noopener">Channel${video.channelName ? ` — ${esc(video.channelName)}` : ''}</a>` : ''}</p>

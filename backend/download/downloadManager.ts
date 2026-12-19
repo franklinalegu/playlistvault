@@ -506,15 +506,17 @@ export class DownloadManager extends EventEmitter {
       // absent; findInfoJson still locates one left by an earlier download.
       const infoPath = item.outputPath ? await findInfoJson(item.outputPath) : null;
       infoPaths.push(infoPath);
-      videos.push(
-        await readVideoLinks({
-          infoJsonPath: infoPath,
-          fallbackId: item.videoId,
-          fallbackTitle: item.title,
-          fileName: item.outputPath ? path.basename(item.outputPath) : undefined,
-          fallbackUrl: index?.get(item.videoId)?.url
-        })
-      );
+      const links = await readVideoLinks({
+        infoJsonPath: infoPath,
+        fallbackId: item.videoId,
+        fallbackTitle: item.title,
+        fileName: item.outputPath ? path.basename(item.outputPath) : undefined,
+        fallbackUrl: index?.get(item.videoId)?.url
+      });
+      // Record the conversion result on the item itself so the queue UI can
+      // show exactly which files ended up with English audio.
+      if (links.englishAudio) item.convertedToEnglish = true;
+      videos.push(links);
     }
 
     const meta = {
@@ -525,7 +527,8 @@ export class DownloadManager extends EventEmitter {
       generatedAt: new Date().toISOString(),
       quality: job.options.quality,
       container: job.options.audioOnly ? job.options.audioFormat : job.options.container,
-      audioOnly: job.options.audioOnly
+      audioOnly: job.options.audioOnly,
+      convertToEnglish: job.options.convertToEnglish === true
     };
     const { htmlPath } = await writeManifest(job.destination, meta, videos);
 

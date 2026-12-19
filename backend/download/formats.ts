@@ -36,27 +36,43 @@ const THUMBNAIL_AUDIO_FORMATS = new Set<AudioFormat>(['mp3', 'm4a', 'opus', 'fla
  * the ideal combination is missing.
  */
 export function buildFormatSelector(options: DownloadOptions): string {
+  // English conversion: an `ba[language^=en]` branch is tried first so
+  // YouTube's English track (original or auto-dubbed, e.g. `en-US`) wins
+  // whenever the video offers one. Every branch still falls back to the
+  // original-language streams, so a video with no English track downloads
+  // exactly as before instead of failing.
+  const english = options.convertToEnglish === true;
+
   if (options.audioOnly || options.quality === 'audio-only') {
-    return 'bestaudio/best';
+    return english ? 'ba[language^=en]/bestaudio/best' : 'bestaudio/best';
   }
 
   if (options.quality === 'best') {
-    return 'bv*+ba/b';
+    return english ? 'bv*+ba[language^=en]/bv*+ba/b' : 'bv*+ba/b';
   }
 
   const height = HEIGHT_BY_QUALITY[options.quality as keyof typeof HEIGHT_BY_QUALITY] ?? 1080;
 
   // mp4 output benefits from avc1+m4a which never needs a re-encode.
   if (options.container === 'mp4') {
-    return [
+    const branches = [
       `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]`,
       `bv*[height<=${height}]+ba`,
       `b[height<=${height}]`,
       'bv*+ba/b'
-    ].join('/');
+    ];
+    if (english) {
+      branches.unshift(
+        `bv*[height<=${height}][ext=mp4]+ba[language^=en][ext=m4a]`,
+        `bv*[height<=${height}]+ba[language^=en]`
+      );
+    }
+    return branches.join('/');
   }
 
-  return [`bv*[height<=${height}]+ba`, `b[height<=${height}]`, 'bv*+ba/b'].join('/');
+  const branches = [`bv*[height<=${height}]+ba`, `b[height<=${height}]`, 'bv*+ba/b'];
+  if (english) branches.unshift(`bv*[height<=${height}]+ba[language^=en]`);
+  return branches.join('/');
 }
 
 /** Full argv for downloading one video. Never interpolated into a shell. */
@@ -112,6 +128,13 @@ export function buildDownloadArgs(params: {
   }
 
   addYouTubeRuntimeArgs(args);
+  if (options.convertToEnglish) {
+    // Ask YouTube for its English localization so titles, descriptions and
+    // chapters in the info JSON (and therefore the resource-links manifest)
+    // come back in English where a localization exists. Discrete argv entry;
+    // harmless for non-YouTube extractors, which ignore the namespace.
+    args.push('--extractor-args', 'youtube:lang=en');
+  }
   if (browserCookieSource !== 'none') args.push('--cookies-from-browser', browserCookieSource);
   if (cookiesFile) args.push('--cookies', cookiesFile);
 

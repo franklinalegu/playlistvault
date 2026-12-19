@@ -15,6 +15,7 @@ A local-first offline media library for YouTube and Udemy — archive whole chan
 | **Analysis** | Paste a playlist, video or `youtu.be` link — or just a channel **@handle** (e.g. `@NationCre8tive`). Flat extraction reads even 1000+ item playlists in about a second, with title, creator, thumbnail, per-video duration and a size estimate. |
 | **Selection** | Per-video checkboxes, live filter, select all / clear. Private, deleted and members-only videos are detected and locked out with a reason. |
 | **Formats** | Quality from 360p to 4K or "best", MP4 / MKV / WebM containers, and audio-only extraction to MP3, M4A, Opus, FLAC or WAV. |
+| **English dubbing** *(v6.5)* | Opt-in **Convert to English audio** (per job, or as a Settings default): during download yt-dlp prefers YouTube's English track — original *or* auto-dubbed — whenever the video offers one, the queue prompts **"Converting to English…"** while it runs, and the resource-links page is generated from English-localized metadata with an *English audio* badge on converted files. Videos with no English track keep their original audio. |
 | **Queue** | Multiple playlists, drag-to-reorder, per-job pause / resume / cancel / retry, and per-video retry. Bounded parallelism at both the job and video level. |
 | **Progress** | Live percentage, transfer speed and ETA per video and per job, throttled so huge playlists don't flood the UI. |
 | **Organisation** | Zero-padded numbering that sorts correctly in Explorer, sanitised filenames, optional per-playlist folders, and duplicate skipping so re-running a playlist only fetches what's missing. Filenames always carry the file's real extension (`%(ext)s` on desktop; the server-reported container on web), and each video's `<video>.links.html` sidecar shares its exact stem. |
@@ -94,7 +95,7 @@ Import the repo — `vercel.json` already sets build `npm run build:web`, output
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/analyze` `{ url, quality, channelSections? }` | Playlist/video/channel metadata. `url` may be a bare `@handle`; `channelSections` (`uploads\|shorts\|streams\|podcasts\|courses\|playlists`) restricts whole-channel sweeps. Uses server-side `yt-dlp` when available; single YouTube videos fall back to oEmbed; playlists without `yt-dlp` return `503` with `code: 'YTDLP_MISSING'`. |
-| `GET /api/video?url=&quality=&audioOnly=` | Streams one video to the browser for saving (File System Access API or anchor download), reporting the real container in `Content-Disposition`/`Content-Type` so the saved extension matches the bytes. |
+| `GET /api/video?url=&quality=&audioOnly=&englishDub=` | Streams one video to the browser for saving (File System Access API or anchor download), reporting the real container in `Content-Disposition`/`Content-Type` so the saved extension matches the bytes. `englishDub=1` prefers YouTube's English (incl. auto-dubbed) audio track and English-localized metadata, mirroring the desktop **Convert to English audio** option. |
 | `/download`, `/download/windows/portable`, `/download/mac[/intel\|/apple-silicon][/zip]`, `/download/android` | Newest native installers, resolved from the latest GitHub Release (see `api/download.js`). |
 
 On the **web app**, the About page lists **every desktop build for download on request**, with the matching installer highlighted for the visitor's OS (the installed desktop app hides this section — it already lives on your machine). `/download` alone auto-detects the platform from the user agent.
@@ -118,7 +119,7 @@ The Android APK (Capacitor) has no local `/api/*` server, so set `VITE_API_BASE`
 | `npm run build` | Typecheck, then build renderer, main and preload |
 | `npm run build:web` | Typecheck, then build the web app to `dist/` (Vercel uses this) |
 | `npm run typecheck` | `tsc --noEmit` across both app and Node configs |
-| `npm test` | Run the Vitest suite (171 tests) |
+| `npm test` | Run the Vitest suite (188 tests) |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run lint` | ESLint over `.ts` / `.tsx` |
 | `npm run fetch:binaries` | Download yt-dlp + FFmpeg (add `--no-ffmpeg` for yt-dlp only) |
@@ -179,7 +180,7 @@ The threat model here is that video titles, playlist names and URLs are all atta
 
 ### Testing
 
-171 unit tests cover the security-critical and parsing-critical code — filename sanitising, path traversal, destination guards, URL/handle parsing, yt-dlp argv construction, progress-line parsing, formatters, description-link extraction, manifest HTML escaping (including `javascript:`/`data:` URL rejection), channel shelf merging with repeat removal, @handle channel sections and their `resources/<Channel>/<Section>/` output layout, per-video manifest pages, web API helpers (including extension-matched web filenames), and settings migration from v1.
+188 unit tests cover the security-critical and parsing-critical code — filename sanitising, path traversal, destination guards, URL/handle parsing, yt-dlp argv construction, English-dub format selection, progress-line parsing, formatters, description-link extraction, manifest HTML escaping (including `javascript:`/`data:` URL rejection) and English-audio conversion markers, channel shelf merging with repeat removal, @handle channel sections and their `resources/<Channel>/<Section>/` output layout, per-video manifest pages, web API helpers (including extension-matched web filenames and the `englishDub` flag), and settings migration from v1.
 
 ```bash
 npm test

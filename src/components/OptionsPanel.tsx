@@ -195,6 +195,12 @@ export function OptionsPanel({
           onChange={(writeResourceManifest) => onChange({ writeResourceManifest })}
         />
         <Toggle
+          label="Convert to English audio"
+          description="During download, prefers YouTube's English track (original or auto-dubbed) when one exists."
+          checked={options.convertToEnglish === true}
+          onChange={(convertToEnglish) => onChange({ convertToEnglish })}
+        />
+        <Toggle
           label="Embed thumbnail"
           description={
             thumbnailSupported
@@ -214,6 +220,15 @@ export function OptionsPanel({
           onChange={(writeSubtitles) => onChange({ writeSubtitles })}
         />
       </div>
+
+      {options.convertToEnglish && (
+        <div className="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2.5 text-[11px] leading-relaxed text-sky-100">
+          <strong className="font-semibold">Converting to English:</strong> videos in this job will download with
+          English audio where YouTube offers an English (incl. auto-dubbed) track. The resource-links page will be
+          generated from English-localized metadata where available. Videos with no English track keep their
+          original audio.
+        </div>
+      )}
 
       {options.writeSubtitles && !options.audioOnly && (
         <div className="mt-4 border-t border-white/[0.06] pt-4">
