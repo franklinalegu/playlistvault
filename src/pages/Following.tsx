@@ -39,7 +39,6 @@ export function Following(): JSX.Element {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const withBusy = useCallback(async <T,>(id: string, fn: () => Promise<T>): Promise<T> => {
