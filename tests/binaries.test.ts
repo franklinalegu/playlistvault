@@ -14,7 +14,7 @@ describe('binaries candidateDirs', () => {
   afterEach(() => {
     clearBinaryCache();
     setUserDataDir(path.join(os.tmpdir(), 'should-not-exist'));
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   });
 
   it('prefers userBinDir over PATH fallback', () => {

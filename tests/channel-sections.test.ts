@@ -178,7 +178,7 @@ describe('DownloadManager resources/ layout', () => {
   afterEach(() => {
     for (const m of managers) m.shutdown();
     managers.length = 0;
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   });
 
   function channelPlaylist(): PlaylistInfo {

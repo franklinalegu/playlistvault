@@ -59,7 +59,7 @@ describe('channel archive per-video pages', () => {
       expect(out).toBe(path.join(dir, '01 - Clip.links.html'));
       expect(fs.existsSync(out)).toBe(true);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
     }
   });
 });

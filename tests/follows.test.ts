@@ -121,7 +121,7 @@ describe('FollowService persistence', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-follows-'));
   });
   afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   });
 
   it('round-trips follows through follows.json', async () => {

@@ -48,7 +48,7 @@ describe('destination on other drives', () => {
 describe('settings persist a preferred drive', () => {
   let dir: string;
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-dest-')); });
-  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 }); });
 
   it('stores a D: drive path verbatim', async () => {
     const svc = new SettingsService(dir, '/downloads');
@@ -81,7 +81,7 @@ describe('unwritable destination fails loudly', () => {
     fs.writeFileSync(path.join(ro, 'blocker'), 'not a directory');
   });
   afterEach(() => {
-    fs.rmSync(ro, { recursive: true, force: true });
+    fs.rmSync(ro, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   });
 
   it('reports a clear error rather than hanging on "downloading"', async () => {
