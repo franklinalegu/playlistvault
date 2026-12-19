@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       # NOTE: no android-actions/setup-android step — v3 fails fast on
       # current ubuntu-latest images. The hosted runner already ships
